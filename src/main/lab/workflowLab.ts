@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { BrowserContext, Page } from "playwright";
-import { launchPersistentProfile } from "../automation/browserHarness";
+import { managedBrowsers, type ManagedPage } from "../automation/managedBrowser";
 import type { ExtensionBridge } from "../extension/extensionBridge";
 import type { RuntimePaths } from "../runtime/types";
 import { ensureDir } from "../runtime/paths";
@@ -43,11 +43,13 @@ interface WorkflowLabStagedFile {
 }
 
 export interface WorkflowLabSessionCreateInput {
+  signal?: AbortSignal;
   mode: WorkflowLabSessionMode;
   targetUrl?: string;
   profileWorkflowId?: string;
   profileName?: string;
   clientId?: string;
+  headless?: boolean;
 }
 
 export interface WorkflowLabArtifactRef {
@@ -112,6 +114,7 @@ interface WorkflowLabSessionState {
   clientId?: string;
   context?: BrowserContext;
   page?: Page;
+  managed?: ManagedPage;
   status: "ready" | "closed";
   title?: string;
   url?: string;
@@ -122,13 +125,58 @@ interface WorkflowLabSessionState {
   stagedFiles: Map<string, WorkflowLabStagedFile>;
 }
 
+const projectLabs = new Map<string, WorkflowLab>();
+export function workflowLabForProject(projectDir: string): WorkflowLab {
+  const lab = projectLabs.get(path.resolve(projectDir));
+  if (!lab) throw new Error("Workflow Lab is not open for this project.");
+  return lab;
+}
+
 export class WorkflowLab {
   private readonly sessions = new Map<string, WorkflowLabSessionState>();
 
   constructor(
     private readonly paths: RuntimePaths,
     private readonly extensionBridge: ExtensionBridge
-  ) {}
+  ) { projectLabs.set(path.resolve(paths.projectDir), this); }
+
+  attachManagedPage(managed: ManagedPage): WorkflowLabSessionSummary {
+    if (managed.projectDir !== path.resolve(this.paths.projectDir)) throw new Error("Browser page belongs to another project.");
+    const now = new Date().toISOString();
+    const session: WorkflowLabSessionState = {
+      id: managed.id, mode: "playwright", targetUrl: managed.page.url(), profileWorkflowId: managed.workflowId,
+      profileName: managed.profileName, url: managed.page.url(), managed, status: "ready", createdAt: now, updatedAt: now,
+      artifacts: [], actionLog: [], stagedFiles: new Map()
+    };
+    ensureDir(this.getSessionDir(session.id));
+    this.sessions.set(session.id, session);
+    this.addLog(session, "session.created", "Attached managed browser page", { runId: managed.runId, headless: managed.headless });
+    return this.toSummary(session);
+  }
+
+  detachManagedPage(id: string): void {
+    const session = this.requireSession(id);
+    session.status = "closed";
+  }
+
+  recordAction(id: string, message: string, data?: unknown): void {
+    this.addLog(this.requireOpenSession(id), "action.completed", message, data);
+  }
+
+  managedPage(id: string): ManagedPage {
+    const session = this.requireOpenSession(id);
+    if (!session.managed) throw new Error("Select a managed Playwright session.");
+    return session.managed;
+  }
+
+  async closeAll(): Promise<void> {
+    for (const session of this.sessions.values()) {
+      if (session.managed) await session.managed.close();
+      else if (session.context) await session.context.close();
+      session.status = "closed";
+    }
+    projectLabs.delete(path.resolve(this.paths.projectDir));
+  }
 
   async createSession(input: WorkflowLabSessionCreateInput): Promise<WorkflowLabSessionSummary> {
     if (input.mode !== "playwright" && input.mode !== "extension") {
@@ -157,17 +205,14 @@ export class WorkflowLab {
     ensureDir(this.getSessionDir(id));
 
     if (input.mode === "playwright") {
-      session.context = await launchPersistentProfile({
-        paths: this.paths,
-        workflowId: session.profileWorkflowId ?? "workflow-lab",
-        profileName: session.profileName ?? "lab"
-      });
-      session.page = session.context.pages()[0] ?? (await session.context.newPage());
-      if (targetUrl && targetUrl !== "about:blank") {
-        await session.page.goto(targetUrl, { waitUntil: "domcontentloaded", timeout: 45_000 });
-      }
-      session.url = session.page.url();
-      session.title = await session.page.title().catch(() => "");
+        const managed = await managedBrowsers.acquire({
+          paths: this.paths, workflowId: session.profileWorkflowId ?? "workflow-lab", profileName: session.profileName!,
+          headless: input.headless ?? false, url: targetUrl, signal: input.signal
+        });
+        this.attachManagedPage(managed);
+        const attached = this.requireSession(managed.id);
+        attached.title = await managed.page.title();
+        return this.toSummary(attached);
     } else {
       if (!session.clientId) {
         throw new Error("Workflow Lab extension sessions require a connected extension client id.");
@@ -202,6 +247,8 @@ export class WorkflowLab {
   async closeSession(sessionId: string): Promise<WorkflowLabSessionSummary> {
     const session = this.requireSession(sessionId);
     if (session.status === "closed") return this.toSummary(session);
+    if (session.managed?.runId) throw new Error("Cancel the owning run to close this browser page.");
+    if (session.managed) await session.managed.close();
     if (session.context) {
       await session.context.close();
     }
@@ -254,6 +301,7 @@ export class WorkflowLab {
 
   async runAction(sessionId: string, action: WorkflowLabAction): Promise<WorkflowLabActionResult> {
     const session = this.requireOpenSession(sessionId);
+    if (session.managed?.runId && !session.managed.paused) throw new Error("Pause the owning run before changing its page.");
     assertLabAction(action);
     if (session.mode === "playwright") {
       await this.runPlaywrightAction(session, action);
@@ -432,11 +480,12 @@ export class WorkflowLab {
 
   private requireOpenSession(sessionId: string): WorkflowLabSessionState {
     const session = this.requireSession(sessionId);
-    if (session.status === "closed") throw new Error(`Workflow Lab session is closed: ${sessionId}`);
+    if (session.status === "closed" || session.managed?.closed) throw new Error(`Workflow Lab session is closed: ${sessionId}`);
     return session;
   }
 
   private requirePage(session: WorkflowLabSessionState): Page {
+    if (session.managed) return session.managed.page;
     if (!session.page) throw new Error("Workflow Lab Playwright page is not available.");
     return session.page;
   }

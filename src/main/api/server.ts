@@ -94,6 +94,7 @@ export class ApiServer {
           targetUrl: req.body?.targetUrl,
           profileWorkflowId: req.body?.profileWorkflowId,
           profileName: req.body?.profileName,
+          headless: req.body?.headless,
           clientId: req.body?.clientId
         })
         .then((session) => res.status(201).json(session))

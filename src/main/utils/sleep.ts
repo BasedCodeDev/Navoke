@@ -4,7 +4,10 @@ export function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   }
 
   return new Promise((resolve, reject) => {
-    const timeout = setTimeout(resolve, ms);
+    const timeout = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, ms);
     const onAbort = () => {
       clearTimeout(timeout);
       reject(new Error("Operation cancelled"));

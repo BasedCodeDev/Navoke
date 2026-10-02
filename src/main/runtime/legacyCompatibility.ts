@@ -21,6 +21,9 @@ export function productIdsMatch(left: string, right: string): boolean {
 
 export function addLegacyWorkflowAliases(registry: WorkflowRegistry): WorkflowRegistry {
   for (const [workflowId, registration] of [...registry.entries()]) {
+    for (const alias of registration.definition.manifest.aliases ?? []) {
+      if (!registry.has(alias)) registry.set(alias, registration);
+    }
     const legacyId = legacyProductId(workflowId);
     if (legacyId && !registry.has(legacyId)) registry.set(legacyId, registration);
   }

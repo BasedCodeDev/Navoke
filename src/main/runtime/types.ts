@@ -168,6 +168,7 @@ export type WorkflowUiCapability =
   | "browser.profile";
 
 export interface WorkflowManifest {
+  aliases?: string[];
   id: string;
   title: string;
   description: string;

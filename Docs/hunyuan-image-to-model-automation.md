@@ -1,77 +1,118 @@
-# Hunyuan Global Studio props
+# Hunyuan Global Studio with Playwright
 
-`navoke.hunyuan@0.3.0` exposes one workflow: `navoke.hunyuan.global.image-to-model`.
-It replaces the China workflow and old Global implementation with the calibrated Studio
-pipeline from `Based.NotMonsters/Art/OrnamentalProps/navoke-studio` v0.3.10.
+`navoke.hunyuan@0.4.0` provides two workflows:
 
-## Inputs and behavior
+- `navoke.hunyuan.global.image-to-model`: reference images to textured GLB.
+- `navoke.hunyuan.global.inspect`: visible sign-in, page inspection, calibration, and download recovery.
+
+## Generation
 
 ```json
 {
   "frontImage": "C:\\art\\front.png",
   "backImage": "C:\\art\\rear.png",
-  "topology": "Quads"
+  "topImage": "C:\\art\\top.png",
+  "topology": "Quads",
+  "profileName": "default",
+  "headless": true
 }
 ```
 
-Both references are required. The form provides single PNG file pickers and a topology
-dropdown: `Quads` (default), `Triangles`, or `Original`. Obsolete fields are rejected; update
-saved inputs rather than assuming older generation/export options still apply.
+Front and back PNGs are required. Left, right, and top PNGs are optional; their slot
+assignments remain fixed when intermediate views are omitted. The workflow checks each
+slot's label before uploading. `Quads` is the default; `Triangles` and `Original` are also supported.
 
-The workflow opens an unfocused, run-owned window in the connected Chrome profile at
-`https://hy3d.tencent.ai/studio/creation/prop/geo`. It uploads the verified Front View and Back
-View slots, selects 50k geometry, and requires a running state before accepting completion.
-Quads and Triangles run Medium retopology and upload the references again for Image-to-Texture.
-Original skips retopology and verifies that both uploaded reference URLs remain in the texture
-stage. All branches paint textures and export a GLB with embedded images.
+The pipeline generates 50k geometry. Quads and Triangles use Medium retopology, then
+upload all supplied views again for Image-to-Texture. Original skips retopology and
+checks that every uploaded reference URL remains in the texture stage. Each generation
+must enter a running state before a completed model is accepted. All branches paint
+textures and download a GLB with embedded images.
 
-No cursor movement or native desktop automation is used. Login, verification, and controller
-disconnection pause for manual action. Resume continues the in-memory workflow at its current
-stage. Restarting the app or retrying a failed run does not resume completed stages.
+## Profiles and sign-in
 
-## Requirements and artifacts
+Navoke owns a full Chromium persistent context, using Playwright's `chromium` channel
+and `headless: true` by default. The Chrome extension is no longer required for Hunyuan.
+The browser binaries installed with Navoke must match its Playwright version.
 
-- Navoke running with the intended project open and its `.navoke/runtime.json` present.
-- Browser Controller 0.1.10 / protocol 7 connected in the authenticated Hunyuan Chrome profile.
-- Three concurrent runs are supported; exports within this plugin are serialized.
-- Do not overlap downloads with another loaded Hunyuan plugin/version: the download watcher
-  is shared, while the export gate is local to this plugin module.
+Profiles are stored inside the project's `.navoke/browser-profiles`, with owner
+`navoke.hunyuan` and the selected profile name. Different names isolate accounts.
+The user's normal Chrome session is not copied. Run the inspection workflow with
+`{"profileName":"default"}`, sign in visibly, then close that session in Workflow Lab
+before starting headless generation. The saved session is reused.
 
-Outputs are registered beneath the run's artifact directory:
+Three generation runs share one account context and use separate pages. Each page
+captures its own download event, so simultaneous exports have no global download watcher.
+A mode change waits for the existing profile cohort to finish; an open standalone visible
+inspection session must be closed before a headless run can acquire that profile.
 
-- `prop.glb`: validated GLB v2 mesh with embedded textures.
-- `model-manifest.json`: references, selected topology, requested geometry setting, actual
-  exported vertex/triangle counts, materials, image count, and file size. GLB triangles are
-  measured from exported primitives even when Quads retopology was selected.
-- `lab-*.json`: initial, before/running/complete, and export inspections.
-- `workflow-lab-session.json`: Lab action/wait history, also saved on failure or cancellation.
-- `last-ui-state.json`: best-effort failure inspection.
+## Manual recovery
 
-The output contains `artifactIds` and `summary`. Cleanup closes only the run-owned window
-and Lab session. Keep the controller profile open across separate runs (an existing user
-window is sufficient). Render downloaded models to check identity and visual quality;
-structural validation cannot establish likeness.
+Login redirects, expired sessions, and verification prompts trigger a profile-wide
+barrier. Navoke waits for current browser operations, saves checkpoints and trace segments,
+then reopens the profile visibly. Other jobs cannot automate while recovery is active.
+The user completes the check and resumes the run.
 
-## Upgrade and verification
+Before any upload, successful sign-in can return the cohort to headless mode. After work
+has begun, each affected job asks the user to restore its model and stage, and checks
+available page/reference evidence. Stage URLs do not identify a model uniquely; the
+workflow cannot independently prove that a manually selected asset is the correct one.
+That cohort stays visible until it finishes. New headless jobs wait for its release.
 
-Build and install `plugins/navoke-hunyuan` through the CLI for the confirmed project. Remove
-the installed `navoke.hunyuan@0.2.0` package through the plugin API/UI when upgrading: two
-versions declaring the same workflow ID cannot both load. Verify that version 0.3.0 registers
-only `navoke.hunyuan.global.image-to-model`.
+A generation checkpoint is saved **before** clicking Generate Now. If that click is
+interrupted with an unknown outcome, the workflow fails for inspection rather than
+submitting again. A failed recovery stops affected jobs; cancellation of the recovery
+leader also fails that recovery. Normal cancellation closes only the cancelled job's page.
+Checkpoints support diagnosis and in-memory recovery, not app-crash recovery or restart
+from a completed stage. Inspect existing assets before retrying an interrupted run.
 
-`navoke.hunyuan.image-to-model` is retired with no alias. Historical runs and artifacts remain;
-saved configurations need the new workflow ID/input contract. The separate
-`notmonsters.hunyuan-studio` source and installation are unchanged.
+Set `headless: false` to run visibly when calibrating selectors or if the site does not
+support unattended operation. Verification always remains a human step.
 
-Regression coverage lives in the Hunyuan plugin tests and shared plugin package tests. Run
-`npm.cmd run typecheck`, `npm.cmd test`, `npm.cmd run build`, and `node --check` on all three
-extension scripts before handoff. Use live Quads and Original runs with known references to
-validate the installed package, registered GLBs, visual identity, diagnostics, and cleanup.
+## Inspection and artifacts
 
-Live verification on 12 September 2026 completed both branches with the installed 0.3.0
-package: Quads run `1c0684d4-a1d9-4606-bc8c-347f79a2f1fe` exported 3,388 triangles;
-Original run `0e8ad412-697b-4a35-ae16-b2c50f9c7b5e` retained 50,000 triangles. Both exported
-three embedded images and closed their windows and Lab sessions. Front/rear renders confirmed
-the reference model's identity. Quads introduced gaps in thin shelf surfaces; use Original
-when retopology damages thin geometry. These are workflow proofs, not acceptance of every
-generated mesh as a production asset.
+Copy a generation run's `sessionId` from its Lab event to inspect its managed page.
+Pause the owning run before clicks, fills, selections, uploads, or download recovery.
+Inspection supports `queries` of kind `text`, `images`, and `element-state`, plus `actions`
+of kind `click`, `hover`, `fill`, and `select`. `image` and `uploadSelector` must be supplied
+together. `downloadSelector` captures a download from that page. `closeAfter` closes only
+an inspection-owned page; borrowed generation pages remain owned by their run.
+
+Generation registers:
+
+- `prop.glb` and `model-manifest.json`, with actual exported geometry and embedded-image counts.
+- `lab-*.json`, screenshots, and `workflow-lab-session.json` for calibration.
+- Shared-profile Playwright trace segments copied into each participating run.
+- A checkpoint and best-effort failure screenshot/inspection when execution fails.
+
+Traces include other jobs sharing the profile and may contain authenticated page content.
+They remain local artifacts. Structural GLB validation does not establish visual likeness;
+review generated models separately.
+
+## Migration
+
+Update the Navoke runtime before installing this plugin: it needs the managed-browser SDK.
+Build with `npm.cmd run build`, then install through `navoke --project <project> plugin-install
+<plugin-directory>`. Back up and uninstall older packages before installing a replacement
+version with duplicate workflow IDs.
+
+The former `notmonsters.hunyuan-studio` plugin is consolidated into this generic plugin.
+Its generation and inspection IDs are hidden compatibility aliases, while the workflow
+list exposes only the canonical Navoke IDs. Existing historical runs and artifacts keep
+their original provenance. Old inspection inputs using `clientId` need a managed
+`sessionId` instead. Retired older OBJ workflows are not aliased to the new GLB schema.
+
+## Verification
+
+Run `npm.cmd run typecheck`, `npm.cmd test`, `npm.cmd run build`, and the three extension
+JavaScript syntax checks documented in AGENTS.md. The unit suite covers all topology
+branches, optional views, uncertain submissions, cancellation, profile-wide recovery,
+and shared tracing. After building main, run:
+
+```powershell
+node tests/browser/managedBrowserSmoke.cjs
+```
+
+This uses real headless Chromium against a local fixture to verify three concurrent
+pages, distinct downloads, uploads, profile isolation, persistent storage, and traces.
+It does not establish that Hunyuan accepts concurrent headless generation; that requires
+an authenticated live run with real references and review of its downloaded models.

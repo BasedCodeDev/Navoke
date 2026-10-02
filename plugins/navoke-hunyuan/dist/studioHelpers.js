@@ -1,21 +1,15 @@
 "use strict";
-var __importDefault = (this && this.__importDefault) || function (mod) {
-    return (mod && mod.__esModule) ? mod : { "default": mod };
-};
 Object.defineProperty(exports, "__esModule", { value: true });
-exports.acquireExport = exports.isModelRunning = exports.currentModelText = void 0;
+exports.isModelRunning = exports.currentModelText = void 0;
 exports.modelFailure = modelFailure;
 exports.isModelReady = isModelReady;
 exports.manualActionReason = manualActionReason;
 exports.abortableDelay = abortableDelay;
-exports.createExportGate = createExportGate;
-exports.projectApiBase = projectApiBase;
 exports.referenceUrls = referenceUrls;
 exports.verifyRetainedReferences = verifyRetainedReferences;
 exports.inspectGlb = inspectGlb;
+exports.referenceViews = referenceViews;
 exports.modelMetadata = modelMetadata;
-const node_fs_1 = __importDefault(require("node:fs"));
-const node_path_1 = __importDefault(require("node:path"));
 const currentModelText = (body) => body.split(/\bAssets\s+Layer\s+Property\b/)[0];
 exports.currentModelText = currentModelText;
 const isModelRunning = (body) => /Generating|Queuing|\d+%/.test((0, exports.currentModelText)(body));
@@ -28,13 +22,13 @@ function isModelReady(body) {
     const current = (0, exports.currentModelText)(body);
     return !/Generating|Queuing|Loading|\d+%/.test(current) && /Vertex Count\s*\d+/.test(current);
 }
-function manualActionReason(body) {
+function manualActionReason(body, url = "") {
     const current = (0, exports.currentModelText)(body);
     if (/captcha|verify (?:that )?you(?:'re| are) human|human verification|security verification|complete.*verification/i.test(current)) {
-        return "Complete the Hunyuan verification in the run-owned Chrome window, then resume.";
+        return "Complete the Hunyuan verification in the visible Navoke browser, then resume.";
     }
-    if (/sign in to|log in to|login required|session expired|sign in with|log in with|enter (?:your )?(?:email|verification code)/i.test(current)) {
-        return "Sign in to Hunyuan in the run-owned Chrome window, then resume.";
+    if (/^https:\/\/hy3d\.tencent\.ai\/login(?:[/?#]|$)/i.test(url) || /sign in to|log in to|login required|session expired|sign in with|log in with|enter (?:your )?(?:email|verification code)/i.test(current)) {
+        return "Sign in to Hunyuan in the visible Navoke browser, then resume.";
     }
     return null;
 }
@@ -46,51 +40,12 @@ function abortableDelay(ms, signal) {
         signal.addEventListener("abort", stop, { once: true });
     });
 }
-/** FIFO export gate. Cancelling a waiter releases its position without blocking later runs. */
-function createExportGate() {
-    let tail = Promise.resolve();
-    return async (signal) => {
-        signal.throwIfAborted();
-        const previous = tail;
-        let release;
-        const slot = new Promise((resolve) => { release = resolve; });
-        tail = previous.then(() => slot);
-        let stop;
-        const cancelled = new Promise((_resolve, reject) => {
-            stop = () => { release(); reject(signal.reason ?? new Error("Cancelled")); };
-            signal.addEventListener("abort", stop, { once: true });
-        });
-        try {
-            await Promise.race([previous, cancelled]);
-            signal.throwIfAborted();
-            return release;
-        }
-        catch (error) {
-            release();
-            throw error;
-        }
-        finally {
-            signal.removeEventListener("abort", stop);
-        }
-    };
-}
-exports.acquireExport = createExportGate();
-function projectApiBase(projectDir) {
-    const runtime = JSON.parse(node_fs_1.default.readFileSync(node_path_1.default.join(projectDir, ".navoke", "runtime.json"), "utf8"));
-    if (typeof runtime.apiBaseUrl !== "string" || !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(runtime.apiBaseUrl)) {
-        throw new Error("Workflow Lab requires the project-local Navoke runtime.");
-    }
-    if (typeof runtime.projectDir !== "string" || node_path_1.default.resolve(runtime.projectDir) !== node_path_1.default.resolve(projectDir)) {
-        throw new Error("Navoke runtime file belongs to a different project.");
-    }
-    return runtime.apiBaseUrl;
-}
 function referenceUrls(images) {
     return [...new Set(images.map((image) => image.src).filter((src) => /_[a-f0-9]{32}\.png(?:[?#]|$)/i.test(src)))];
 }
-function verifyRetainedReferences(original, retained) {
-    if (original.length !== 2 || !original.every((url) => retained.some((image) => image.src === url))) {
-        throw new Error("Original geometry did not retain both verified reference images.");
+function verifyRetainedReferences(original, retained, expected = 2) {
+    if (original.length !== expected || !original.every((url) => retained.some((image) => image.src === url))) {
+        throw new Error("Original geometry did not retain all verified reference images (including both front and rear).");
     }
 }
 /** Inspect actual exported geometry; requested face count is not an output measurement. */
@@ -165,9 +120,21 @@ function inspectGlb(data) {
     }
     return { meshes: gltf.meshes.length, materials: gltf.materials.length, embeddedImages: gltf.images.length, vertexCount, triangleCount, bytes: data.length };
 }
+function referenceViews(input) {
+    return [
+        { slot: 2, file: input.frontImage, label: "Front View" },
+        { slot: 3, file: input.backImage, label: "Back View" },
+        ...(input.leftImage ? [{ slot: 4, file: input.leftImage, label: "Left View" }] : []),
+        ...(input.rightImage ? [{ slot: 5, file: input.rightImage, label: "Right View" }] : []),
+        ...(input.topImage ? [{ slot: 6, file: input.topImage, label: "Top View" }] : [])
+    ];
+}
 function modelMetadata(input, data) {
     return {
         source: "hunyuan-global-studio", frontImage: input.frontImage, backImage: input.backImage,
+        ...(input.leftImage ? { leftImage: input.leftImage } : {}),
+        ...(input.rightImage ? { rightImage: input.rightImage } : {}),
+        ...(input.topImage ? { topImage: input.topImage } : {}),
         requestedGeometryFaces: 50000, topology: input.topology,
         retopology: input.topology === "Original" ? null : { type: input.topology, density: "Medium" },
         format: "glb", ...inspectGlb(data)

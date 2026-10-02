@@ -108,9 +108,12 @@ function createMockBrowserContext(initialUrl: string, title: string): { context:
       currentUrl = url;
     }),
     url: vi.fn(() => currentUrl),
-    title: vi.fn(async () => title)
+    title: vi.fn(async () => title),
+    setDefaultTimeout: vi.fn(),
+    close: vi.fn(async () => undefined)
   } as unknown as Page & { goto: ReturnType<typeof vi.fn> };
   const context = {
+    tracing: { start: vi.fn(), startChunk: vi.fn() },
     pages: vi.fn(() => [page]),
     newPage: vi.fn(async () => page),
     close: vi.fn(async () => undefined)

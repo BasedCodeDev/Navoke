@@ -191,6 +191,7 @@ async function closeRuntime(): Promise<void> {
     shutdownError = error;
   }
   current.manualWaitNotifications();
+  await current.workflowLab.closeAll();
   await current.apiServer.stop();
   removeRuntimePointer(current.paths);
   current.store.close();

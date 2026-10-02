@@ -28,6 +28,7 @@ export async function launchPersistentProfile(input: {
   workflowId: string;
   profileName: string;
   headless?: boolean;
+  channel?: "chromium";
 }): Promise<BrowserContext> {
   const safeProfile = `${input.workflowId}-${input.profileName}`.replace(/[^\w.-]+/g, "_");
   const profileDir = path.join(input.paths.browserProfilesDir, safeProfile);
@@ -36,6 +37,7 @@ export async function launchPersistentProfile(input: {
   const { chromium } = await import("playwright");
   return chromium.launchPersistentContext(profileDir, {
     headless: input.headless ?? false,
+    ...(input.channel ? { channel: input.channel } : {}),
     acceptDownloads: true,
     viewport: { width: 1440, height: 1000 }
   });

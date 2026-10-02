@@ -28,6 +28,8 @@ import {
 } from "../runtime/paths";
 import { copyFileToDir, extractZip, fileSize, inferMimeType, safeBaseName, writeJson } from "../utils/files";
 import { sleep } from "../utils/sleep";
+import { managedBrowsers } from "../automation/managedBrowser";
+import { workflowLabForProject } from "../lab/workflowLab";
 
 const workflowSdkRequire = createRequire(__filename);
 
@@ -79,12 +81,15 @@ export interface WorkflowSdk {
     getRunOutputArtifactDir: typeof getRunOutputArtifactDir;
   };
   browser: {
+    acquireManagedPage: typeof managedBrowsers.acquire;
+    getManagedPage: typeof managedBrowsers.get;
     launchPersistentProfile: typeof launchPersistentProfile;
     saveScreenshot: typeof saveScreenshot;
     startTrace: typeof startTrace;
     stopTrace: typeof stopTrace;
     timeoutMinutes: typeof timeoutMinutes;
   };
+  lab: { forProject: typeof workflowLabForProject };
   packages: {
     resolvePackageRoot(packageName: string): string;
   };
@@ -169,11 +174,14 @@ export function createWorkflowSdk(): WorkflowSdk {
     },
     browser: {
       launchPersistentProfile,
+      acquireManagedPage: (input) => managedBrowsers.acquire(input),
+      getManagedPage: (id, projectDir) => managedBrowsers.get(id, projectDir),
       saveScreenshot,
       startTrace,
       stopTrace,
       timeoutMinutes
     },
+    lab: { forProject: workflowLabForProject },
     packages: {
       resolvePackageRoot
     },

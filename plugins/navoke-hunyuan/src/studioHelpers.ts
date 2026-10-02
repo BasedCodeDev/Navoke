@@ -1,6 +1,3 @@
-import fs from "node:fs";
-import path from "node:path";
-
 export type Topology = "Quads" | "Triangles" | "Original";
 export const currentModelText = (body: string): string => body.split(/\bAssets\s+Layer\s+Property\b/)[0];
 export const isModelRunning = (body: string): boolean => /Generating|Queuing|\d+%/.test(currentModelText(body));
@@ -12,13 +9,13 @@ export function isModelReady(body: string): boolean {
   const current = currentModelText(body);
   return !/Generating|Queuing|Loading|\d+%/.test(current) && /Vertex Count\s*\d+/.test(current);
 }
-export function manualActionReason(body: string): string | null {
+export function manualActionReason(body: string, url = ""): string | null {
   const current = currentModelText(body);
   if (/captcha|verify (?:that )?you(?:'re| are) human|human verification|security verification|complete.*verification/i.test(current)) {
-    return "Complete the Hunyuan verification in the run-owned Chrome window, then resume.";
+    return "Complete the Hunyuan verification in the visible Navoke browser, then resume.";
   }
-  if (/sign in to|log in to|login required|session expired|sign in with|log in with|enter (?:your )?(?:email|verification code)/i.test(current)) {
-    return "Sign in to Hunyuan in the run-owned Chrome window, then resume.";
+  if (/^https:\/\/hy3d\.tencent\.ai\/login(?:[/?#]|$)/i.test(url) || /sign in to|log in to|login required|session expired|sign in with|log in with|enter (?:your )?(?:email|verification code)/i.test(current)) {
+    return "Sign in to Hunyuan in the visible Navoke browser, then resume.";
   }
   return null;
 }
@@ -32,51 +29,12 @@ export function abortableDelay(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-/** FIFO export gate. Cancelling a waiter releases its position without blocking later runs. */
-export function createExportGate(): (signal: AbortSignal) => Promise<() => void> {
-  let tail = Promise.resolve();
-  return async (signal) => {
-    signal.throwIfAborted();
-    const previous = tail;
-    let release!: () => void;
-    const slot = new Promise<void>((resolve) => { release = resolve; });
-    tail = previous.then(() => slot);
-    let stop!: () => void;
-    const cancelled = new Promise<never>((_resolve, reject) => {
-      stop = () => { release(); reject(signal.reason ?? new Error("Cancelled")); };
-      signal.addEventListener("abort", stop, { once: true });
-    });
-    try {
-      await Promise.race([previous, cancelled]);
-      signal.throwIfAborted();
-      return release;
-    } catch (error) {
-      release();
-      throw error;
-    } finally {
-      signal.removeEventListener("abort", stop);
-    }
-  };
-}
-export const acquireExport = createExportGate();
-
-export function projectApiBase(projectDir: string): string {
-  const runtime = JSON.parse(fs.readFileSync(path.join(projectDir, ".navoke", "runtime.json"), "utf8"));
-  if (typeof runtime.apiBaseUrl !== "string" || !/^http:\/\/(127\.0\.0\.1|localhost):\d+$/.test(runtime.apiBaseUrl)) {
-    throw new Error("Workflow Lab requires the project-local Navoke runtime.");
-  }
-  if (typeof runtime.projectDir !== "string" || path.resolve(runtime.projectDir) !== path.resolve(projectDir)) {
-    throw new Error("Navoke runtime file belongs to a different project.");
-  }
-  return runtime.apiBaseUrl;
-}
-
 export function referenceUrls(images: Array<{ src: string }>): string[] {
   return [...new Set(images.map((image) => image.src).filter((src) => /_[a-f0-9]{32}\.png(?:[?#]|$)/i.test(src)))];
 }
-export function verifyRetainedReferences(original: string[], retained: Array<{ src: string }>): void {
-  if (original.length !== 2 || !original.every((url) => retained.some((image) => image.src === url))) {
-    throw new Error("Original geometry did not retain both verified reference images.");
+export function verifyRetainedReferences(original: string[], retained: Array<{ src: string }>, expected = 2): void {
+  if (original.length !== expected || !original.every((url) => retained.some((image) => image.src === url))) {
+    throw new Error("Original geometry did not retain all verified reference images (including both front and rear).");
   }
 }
 
@@ -143,9 +101,23 @@ export function inspectGlb(data: Buffer): { meshes: number; materials: number; e
   return { meshes: gltf.meshes.length, materials: gltf.materials.length, embeddedImages: gltf.images.length, vertexCount, triangleCount, bytes: data.length };
 }
 
-export function modelMetadata(input: { frontImage: string; backImage: string; topology: Topology }, data: Buffer) {
+export interface ReferenceInput { frontImage: string; backImage: string; leftImage?: string; rightImage?: string; topImage?: string }
+export function referenceViews(input: ReferenceInput): Array<{ slot: number; file: string; label: string }> {
+  return [
+    { slot: 2, file: input.frontImage, label: "Front View" },
+    { slot: 3, file: input.backImage, label: "Back View" },
+    ...(input.leftImage ? [{ slot: 4, file: input.leftImage, label: "Left View" }] : []),
+    ...(input.rightImage ? [{ slot: 5, file: input.rightImage, label: "Right View" }] : []),
+    ...(input.topImage ? [{ slot: 6, file: input.topImage, label: "Top View" }] : [])
+  ];
+}
+
+export function modelMetadata(input: ReferenceInput & { topology: Topology }, data: Buffer) {
   return {
     source: "hunyuan-global-studio", frontImage: input.frontImage, backImage: input.backImage,
+    ...(input.leftImage ? { leftImage: input.leftImage } : {}),
+    ...(input.rightImage ? { rightImage: input.rightImage } : {}),
+    ...(input.topImage ? { topImage: input.topImage } : {}),
     requestedGeometryFaces: 50000, topology: input.topology,
     retopology: input.topology === "Original" ? null : { type: input.topology, density: "Medium" },
     format: "glb", ...inspectGlb(data)

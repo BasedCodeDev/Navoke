@@ -30,11 +30,11 @@ describe("WorkflowLab", () => {
 
     const session = await lab.createSession({ mode: "playwright", targetUrl: "https://example.test/" });
 
-    expect(launchPersistentProfile).toHaveBeenCalledWith({
+    expect(launchPersistentProfile).toHaveBeenCalledWith(expect.objectContaining({
       paths,
       workflowId: "workflow-lab",
       profileName: "lab"
-    });
+    }));
     expect(session).toMatchObject({
       mode: "playwright",
       profileWorkflowId: "workflow-lab",
@@ -54,11 +54,11 @@ describe("WorkflowLab", () => {
       profileWorkflowId: "custom-plugin"
     });
 
-    expect(launchPersistentProfile).toHaveBeenCalledWith({
+    expect(launchPersistentProfile).toHaveBeenCalledWith(expect.objectContaining({
       paths,
       workflowId: "custom-plugin",
       profileName: "default"
-    });
+    }));
     expect(session).toMatchObject({
       mode: "playwright",
       profileWorkflowId: "custom-plugin",
@@ -138,9 +138,11 @@ function createMockContext() {
   const page = {
     goto: vi.fn(async () => undefined),
     url: vi.fn(() => "https://example.test/"),
-    title: vi.fn(async () => "Example")
+    title: vi.fn(async () => "Example"),
+    setDefaultTimeout: vi.fn(), close: vi.fn(async () => undefined)
   };
   return {
+    tracing: { start: vi.fn(), startChunk: vi.fn() }, close: vi.fn(async () => undefined),
     pages: vi.fn(() => [page]),
     newPage: vi.fn(async () => page)
   };
