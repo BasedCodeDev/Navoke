@@ -83,4 +83,16 @@ describe("application settings", () => {
     expect(store.agentSetupPreferences).toEqual({ firstRunSeen: true, targets: ["claude"] });
     expect(store.lastProjectDir).toBe(path.resolve("C:\\Work\\Example"));
   });
+
+  it("tracks browser extension setup separately from agent setup and project settings", () => {
+    const store = makeSettingsStore();
+    store.setLastProjectDir("C:\\Work\\Example");
+    expect(store.browserExtensionSetupSeen).toBe(false);
+
+    store.setBrowserExtensionSetupSeen();
+
+    expect(store.browserExtensionSetupSeen).toBe(true);
+    expect(store.agentSetupPreferences.firstRunSeen).toBe(false);
+    expect(store.lastProjectDir).toBe(path.resolve("C:\\Work\\Example"));
+  });
 });

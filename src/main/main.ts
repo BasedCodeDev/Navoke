@@ -174,9 +174,33 @@ function getPluginManager(): PluginManager {
   return pluginManager;
 }
 
+interface BrowserExtensionSetupStatus {
+  firstRunSeen: boolean;
+  directory: string | null;
+  bundledVersion: string | null;
+  error?: string;
+}
+
 function getAgentSetupManager(): AgentSetupManager {
   if (!agentSetupManager) throw new Error("Agent setup is not initialized.");
   return agentSetupManager;
+}
+
+function getBrowserExtensionSetupStatus(): BrowserExtensionSetupStatus {
+  const directory = resolveBundledResourceDir("extension") ?? null;
+  const status: BrowserExtensionSetupStatus = {
+    firstRunSeen: Boolean(settingsStore?.browserExtensionSetupSeen),
+    directory,
+    bundledVersion: null
+  };
+  if (!directory) return { ...status, error: "The bundled browser extension folder is unavailable." };
+  try {
+    const manifest = JSON.parse(fs.readFileSync(path.join(directory, "manifest.json"), "utf8")) as { version?: unknown };
+    if (typeof manifest.version !== "string" || !manifest.version.trim()) throw new Error("manifest version is missing");
+    return { ...status, bundledVersion: manifest.version };
+  } catch (error) {
+    return { ...status, error: `Could not read the bundled extension manifest: ${error instanceof Error ? error.message : String(error)}` };
+  }
 }
 
 async function closeRuntime(): Promise<void> {
@@ -220,6 +244,14 @@ function registerIpc(): void {
   });
 
   ipcMain.handle("agent-setup:dismiss-first-run", () => getAgentSetupManager().dismissFirstRun());
+
+  ipcMain.handle("browser-extension-setup:get-status", () => getBrowserExtensionSetupStatus());
+
+  ipcMain.handle("browser-extension-setup:dismiss-first-run", () => {
+    if (!settingsStore) throw new Error("Application settings are not initialized.");
+    settingsStore.setBrowserExtensionSetupSeen();
+    return getBrowserExtensionSetupStatus();
+  });
 
   ipcMain.handle("window:minimize", (event) => {
     const window = BrowserWindow.fromWebContents(event.sender) ?? mainWindow;

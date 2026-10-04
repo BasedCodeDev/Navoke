@@ -113,6 +113,7 @@ import {
 } from "@/lib/workflowForm";
 import { isRecoverableFailedExtensionRun, resolveExtensionFocusTarget } from "@/lib/extensionTabFocus";
 import { resolveExtensionTabSelection } from "@/lib/extensionTabRouting";
+import { browserExtensionConnection, browserExtensionFirstRunAction, type BrowserExtensionConnection } from "@/lib/browserExtensionSetup";
 import { activeCliAgentRuns, isCliRun, runOriginCommand, runOriginLabel } from "@/lib/runOrigin";
 import { runArtifactCountChips } from "@/lib/runArtifactSummary";
 import { runPromptInputSummary, type RunPromptInputSummaryItem } from "@/lib/runInputSummary";
@@ -261,6 +262,9 @@ export default function App(): JSX.Element {
   const [agentSetupOpen, setAgentSetupOpen] = useState(false);
   const [agentSetupPromptHandled, setAgentSetupPromptHandled] = useState(false);
   const [agentSetupErrors, setAgentSetupErrors] = useState<string[]>([]);
+  const [browserSetupOpen, setBrowserSetupOpen] = useState(false);
+  const [browserSetupPromptHandled, setBrowserSetupPromptHandled] = useState(false);
+  const [browserSetupGraceElapsed, setBrowserSetupGraceElapsed] = useState(false);
   const [selectedWorkflowId, setSelectedWorkflowId] = useState("");
   const [workspaceView, setWorkspaceView] = useState<"runs" | "lab" | "plugins">("runs");
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
@@ -286,6 +290,10 @@ export default function App(): JSX.Element {
     queryFn: () => window.navoke.getAgentSetupStatus(),
     refetchInterval: 30_000
   });
+  const browserSetupQuery = useQuery({
+    queryKey: ["browser-extension-setup"],
+    queryFn: () => window.navoke.getBrowserExtensionSetupStatus()
+  });
   const hasProject = Boolean(configQuery.data?.apiBaseUrl && configQuery.data.projectDir);
   const apiBaseUrl = configQuery.data?.apiBaseUrl ?? "";
   const workflowsQuery = useQuery({ queryKey: ["workflows", apiBaseUrl], queryFn: listWorkflows, enabled: hasProject });
@@ -307,6 +315,7 @@ export default function App(): JSX.Element {
     enabled: hasProject,
     refetchInterval: hasProject ? 5_000 : false
   });
+  const browserConnection = browserExtensionConnection(browserSetupQuery.data, systemQuery.data, apiBaseUrl);
   const selectedRunQuery = useQuery({
     queryKey: ["run", apiBaseUrl, selectedRunId],
     queryFn: () => getRun(selectedRunId!),
@@ -351,6 +360,32 @@ export default function App(): JSX.Element {
     setAgentSetupPromptHandled(true);
     setAgentSetupOpen(true);
   }, [agentSetupPromptHandled, agentSetupQuery.data]);
+
+  useEffect(() => {
+    if (!hasProject) return;
+    const timeout = window.setTimeout(() => setBrowserSetupGraceElapsed(true), 8_000);
+    return () => window.clearTimeout(timeout);
+  }, [hasProject]);
+
+  useEffect(() => {
+    const action = browserExtensionFirstRunAction({
+      hasProject,
+      graceElapsed: browserSetupGraceElapsed,
+      promptHandled: browserSetupPromptHandled,
+      firstRunSeen: browserSetupQuery.data?.firstRunSeen,
+      agentSetupComplete: Boolean(agentSetupQuery.data && (!agentSetupQuery.data.supported || agentSetupQuery.data.firstRunSeen) && !agentSetupOpen),
+      connection: browserConnection
+    });
+    if (action === "wait") return;
+    setBrowserSetupPromptHandled(true);
+    if (action === "mark-seen") {
+      void window.navoke.dismissFirstRunBrowserExtensionSetup()
+        .then((status) => queryClient.setQueryData(["browser-extension-setup"], status))
+        .catch((error) => setActionError({ title: "Could not save browser setup", message: error instanceof Error ? error.message : String(error) }));
+      return;
+    }
+    setBrowserSetupOpen(true);
+  }, [agentSetupOpen, agentSetupQuery.data, browserConnection, browserSetupGraceElapsed, browserSetupPromptHandled, browserSetupQuery.data, hasProject, queryClient]);
 
   useEffect(() => {
     if (!hasProject) return;
@@ -775,6 +810,17 @@ export default function App(): JSX.Element {
     }
   }
 
+  async function closeBrowserSetup(): Promise<void> {
+    setBrowserSetupOpen(false);
+    if (browserSetupQuery.data?.firstRunSeen) return;
+    try {
+      const status = await window.navoke.dismissFirstRunBrowserExtensionSetup();
+      queryClient.setQueryData(["browser-extension-setup"], status);
+    } catch (error) {
+      setActionError({ title: "Could not save browser setup", message: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
   const showLanding = showProjectLanding || !hasProject;
   const currentProjectDir = configQuery.data?.projectDir ?? "";
   const projectName = configQuery.data?.projectName ?? "Navoke";
@@ -833,6 +879,8 @@ export default function App(): JSX.Element {
         <ExtensionTabRoutingPanel
           clients={extensionClients}
           requiredProtocolVersion={requiredExtensionProtocol}
+          setupConnection={browserConnection}
+          onOpenSetup={() => setBrowserSetupOpen(true)}
           value={extensionTabSelection || NEW_EXTENSION_TAB_VALUE}
           onChange={(value) => {
             setNewRunFocusError(null);
@@ -1062,12 +1110,13 @@ export default function App(): JSX.Element {
               plugins={plugins}
               workflows={workflows}
               rootDir={pluginsQuery.data?.rootDir ?? configQuery.data?.pluginRootDir ?? ""}
-              browserExtensionDir={configQuery.data?.browserExtensionDir ?? ""}
+              browserConnection={browserConnection}
               hasProject={hasProject}
               isLoading={pluginsQuery.isLoading}
               isInstalling={installPluginMutation.isPending}
               uninstallingPlugin={`${uninstallPluginMutation.variables?.pluginId ?? ""}@${uninstallPluginMutation.variables?.version ?? ""}`}
               onInstall={(pluginPath) => installPluginMutation.mutate(pluginPath)}
+              onBrowserExtensionSetup={() => setBrowserSetupOpen(true)}
               onUninstall={(pluginId, version) => uninstallPluginMutation.mutate({ pluginId, version })}
               onRefresh={() => {
                 void queryClient.invalidateQueries({ queryKey: ["plugins"] });
@@ -1200,6 +1249,16 @@ export default function App(): JSX.Element {
             installAgentSetupMutation.mutate(targets);
           }}
           onClose={(targets) => void closeAgentSetup(targets)}
+        />
+      ) : null}
+      {browserSetupOpen && browserSetupQuery.data ? (
+        <BrowserExtensionSetupModal
+          setup={browserSetupQuery.data}
+          connection={browserConnection}
+          apiBaseUrl={apiBaseUrl}
+          controllers={systemQuery.data?.extension.connectedControllers ?? []}
+          onRefresh={() => void queryClient.invalidateQueries({ queryKey: ["system"] })}
+          onClose={() => void closeBrowserSetup()}
         />
       ) : null}
       {themePickerOpen ? (
@@ -1380,6 +1439,120 @@ function AgentSetupStatusBadge({ status }: { status: NavokeAgentSetupComponentSt
   return <Badge className={cn("shrink-0 border", tone)}>{label}</Badge>;
 }
 
+function BrowserExtensionSetupModal({
+  setup,
+  connection,
+  apiBaseUrl,
+  controllers,
+  onRefresh,
+  onClose
+}: {
+  setup: NavokeBrowserExtensionSetupStatus;
+  connection: BrowserExtensionConnection;
+  apiBaseUrl: string;
+  controllers: SystemInfo["extension"]["connectedControllers"];
+  onRefresh(): void;
+  onClose(): void;
+}): JSX.Element {
+  const [actionError, setActionError] = useState("");
+  const statusLabel: Record<BrowserExtensionConnection, string> = {
+    checking: "Checking connection",
+    unavailable: "Extension files unavailable",
+    "port-mismatch": "Connection blocked by API port",
+    connected: "Connected and current",
+    "different-version": "Connected with a different version",
+    incompatible: "Controller needs an update",
+    "not-detected": "No controller detected"
+  };
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [onClose]);
+
+  async function copy(value: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(value);
+      setActionError("");
+    } catch (error) {
+      setActionError(`Could not copy text: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  async function openFolder(): Promise<void> {
+    if (!setup.directory) return;
+    try {
+      const error = await window.navoke.openPath(setup.directory);
+      setActionError(error || "");
+    } catch (error) {
+      setActionError(`Could not open folder: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
+  return (
+    <div className="app-no-drag fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/55 px-4 py-6" onMouseDown={onClose}>
+      <div
+        className="flex max-h-full w-full max-w-2xl flex-col overflow-hidden rounded-lg border border-border bg-background shadow-xl"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="browser-extension-setup-title"
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4">
+          <div>
+            <h2 id="browser-extension-setup-title" className="text-lg font-semibold">Browser Extension Setup</h2>
+            <p className="mt-1 text-sm text-muted-foreground">Load Navoke’s bundled extension in the Chrome profile you use for workflows.</p>
+          </div>
+          <Button type="button" variant="ghost" size="icon" onClick={onClose} aria-label="Close browser extension setup">
+            <X className="h-4 w-4" />
+          </Button>
+        </div>
+
+        <div className="min-h-0 space-y-4 overflow-y-auto p-5 text-sm">
+          <div className={cn("rounded-md border p-3", connection === "connected" ? toneClassNames.success : connection === "unavailable" || connection === "port-mismatch" ? toneClassNames.danger : toneClassNames.warning)}>
+            <div className="font-medium">{statusLabel[connection]}</div>
+            {connection === "not-detected" ? <p className="mt-1">Navoke has not heard from a browser controller. This does not prove it is uninstalled.</p> : null}
+            {connection === "different-version" ? <p className="mt-1">A compatible controller is connected, but its version differs from the bundled v{setup.bundledVersion}. Reload it in Chrome, then refresh open site tabs. If it still uses an older app folder, remove it and load the folder below.</p> : null}
+            {connection === "incompatible" ? <p className="mt-1">Reload the extension in Chrome and refresh open site tabs. If that fails, load the current folder below.</p> : null}
+            {connection === "connected" ? <p className="mt-1">A compatible browser controller with bundled version v{setup.bundledVersion} is reporting to Navoke.</p> : null}
+            {connection === "port-mismatch" ? <p className="mt-1">Navoke is using {apiBaseUrl}. This extension build connects only to http://127.0.0.1:39201. Free port 39201 and restart Navoke to verify the connection.</p> : null}
+            {connection === "unavailable" ? <p className="mt-1">{setup.error ?? "The bundled extension folder or manifest could not be read."}</p> : null}
+          </div>
+
+          <ol className="list-decimal space-y-3 pl-5">
+            <li>In the intended Chrome profile, open <code>chrome://extensions</code> and enable <strong>Developer mode</strong>.</li>
+            <li>Choose <strong>Load unpacked</strong> and select this folder:
+              <div className="mt-2 break-all rounded-md border border-border bg-card p-2 font-mono text-xs">{setup.directory ?? "Bundled extension folder unavailable"}</div>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => void openFolder()} disabled={!setup.directory}><FolderOpen className="h-4 w-4" /> Open folder</Button>
+                <Button type="button" variant="outline" size="sm" onClick={() => void copy(setup.directory!)} disabled={!setup.directory}><Copy className="h-4 w-4" /> Copy folder path</Button>
+                <Button type="button" variant="outline" size="sm" onClick={() => void copy("chrome://extensions")}><Copy className="h-4 w-4" /> Copy Chrome address</Button>
+              </div>
+            </li>
+            <li>Check for a reporting controller here. Refresh any open site tabs before running a workflow. Chrome may ask you to review access to tabs, downloads, debugging, and sites.</li>
+          </ol>
+
+          {controllers.length > 0 ? (
+            <div className="rounded-md border border-border bg-card p-3 text-xs">
+              <div className="font-medium">Reporting controllers</div>
+              {controllers.map((controller) => <div key={controller.id} className="mt-1">v{controller.extensionVersion || "unknown"} · protocol {controller.protocolVersion ?? "unknown"} · {controller.compatible ? "compatible" : "incompatible"}</div>)}
+            </div>
+          ) : null}
+          {actionError ? <div className={cn("rounded-md border p-3 text-xs", toneClassNames.danger)}>{actionError}</div> : null}
+        </div>
+
+        <div className="flex items-center justify-between gap-3 border-t border-border px-5 py-4">
+          <Button type="button" variant="ghost" onClick={onClose}>{connection === "connected" ? "Done" : setup.firstRunSeen ? "Close" : "Not now"}</Button>
+          <Button type="button" variant="outline" onClick={onRefresh}><RefreshCcw className="h-4 w-4" /> Check connection</Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function AppWindowControls(): JSX.Element | null {
   const controls = window.navoke?.windowControls;
   const [isMaximized, setIsMaximized] = useState(false);
@@ -1530,24 +1703,26 @@ function PluginPanel({
   plugins,
   workflows,
   rootDir,
-  browserExtensionDir,
+  browserConnection,
   hasProject,
   isLoading,
   isInstalling,
   uninstallingPlugin,
   onInstall,
+  onBrowserExtensionSetup,
   onUninstall,
   onRefresh
 }: {
   plugins: InstalledPluginRecord[];
   workflows: WorkflowSummary[];
   rootDir: string;
-  browserExtensionDir: string;
+  browserConnection: BrowserExtensionConnection;
   hasProject: boolean;
   isLoading: boolean;
   isInstalling: boolean;
   uninstallingPlugin: string;
   onInstall(pluginPath: string): void;
+  onBrowserExtensionSetup(): void;
   onUninstall(pluginId: string, version: string): void;
   onRefresh(): void;
 }): JSX.Element {
@@ -1570,12 +1745,11 @@ function PluginPanel({
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => void window.navoke.openPath(browserExtensionDir)}
-              disabled={!browserExtensionDir}
-              title="Open the unpacked Navoke browser extension folder"
+              onClick={onBrowserExtensionSetup}
+              title="Set up the Navoke browser extension"
             >
               <FolderOpen className="h-4 w-4" />
-              Browser extension
+              Browser extension{browserConnection === "connected" ? " · Connected" : " · Set up"}
             </Button>
             <Button type="button" variant="outline" size="sm" onClick={onRefresh} disabled={!hasProject}>
               <RefreshCcw className="h-4 w-4" />
@@ -3525,18 +3699,22 @@ function WorkflowLabPanel({
 function ExtensionTabRoutingPanel({
   clients,
   requiredProtocolVersion,
+  setupConnection,
   value,
   onChange,
   onRefresh,
+  onOpenSetup,
   onFocusSelected,
   isFocusingSelected = false,
   focusError = null
 }: {
   clients: SystemInfo["extension"]["connectedClients"];
   requiredProtocolVersion: number;
+  setupConnection: BrowserExtensionConnection;
   value: string;
   onChange(value: string): void;
   onRefresh(): void;
+  onOpenSetup(): void;
   onFocusSelected?(clientId: string): void;
   isFocusingSelected?: boolean;
   focusError?: string | null;
@@ -3547,6 +3725,12 @@ function ExtensionTabRoutingPanel({
 
   return (
     <div className="space-y-2">
+      {setupConnection !== "connected" ? (
+        <div className={cn("flex items-center justify-between gap-3 rounded-md border p-2 text-xs", toneClassNames.warning)}>
+          <span>{setupConnection === "port-mismatch" ? "The browser extension cannot reach Navoke on its current API port." : "Set up or update the Navoke browser extension for this workflow."}</span>
+          <Button type="button" variant="outline" size="sm" onClick={onOpenSetup}>Browser setup</Button>
+        </div>
+      ) : null}
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-1.5">
           <Label htmlFor="extension-tab-target">browser tab routing</Label>

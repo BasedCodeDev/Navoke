@@ -52,6 +52,13 @@ declare global {
     errors: string[];
   }
 
+  interface NavokeBrowserExtensionSetupStatus {
+    firstRunSeen: boolean;
+    directory: string | null;
+    bundledVersion: string | null;
+    error?: string;
+  }
+
   interface Window {
     navoke: {
       getConfig(): Promise<NavokeConfig>;
@@ -59,6 +66,8 @@ declare global {
       installAgentSetup(targets: NavokeAgentSetupTarget[]): Promise<NavokeAgentSetupInstallResult>;
       saveAgentSetupPreferences(targets: NavokeAgentSetupTarget[]): Promise<NavokeAgentSetupStatus>;
       dismissFirstRunAgentSetup(): Promise<NavokeAgentSetupStatus>;
+      getBrowserExtensionSetupStatus(): Promise<NavokeBrowserExtensionSetupStatus>;
+      dismissFirstRunBrowserExtensionSetup(): Promise<NavokeBrowserExtensionSetupStatus>;
       openProject(path?: string): Promise<NavokeConfig>;
       renameProject(projectPath: string, name: string): Promise<NavokeConfig>;
       selectFiles(options?: {
