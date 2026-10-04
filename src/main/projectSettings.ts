@@ -9,6 +9,9 @@ interface AppSettingsModel {
     firstRunSeen?: boolean;
     targets?: StoredAgentSetupTarget[];
   };
+  browserExtensionSetup?: {
+    firstRunSeen?: boolean;
+  };
 }
 
 export type StoredAgentSetupTarget = "codex" | "claude";
@@ -50,6 +53,10 @@ export class AppSettingsStore {
     };
   }
 
+  get browserExtensionSetupSeen(): boolean {
+    return Boolean(this.read().browserExtensionSetup?.firstRunSeen);
+  }
+
   setLastProjectDir(projectDir: string): void {
     const resolvedProjectDir = path.resolve(projectDir);
     const recentProjectDirs = [
@@ -67,6 +74,10 @@ export class AppSettingsStore {
         targets: normalizeAgentSetupTargets(preferences.targets)
       }
     });
+  }
+
+  setBrowserExtensionSetupSeen(): void {
+    this.write({ ...this.read(), browserExtensionSetup: { firstRunSeen: true } });
   }
 
   private write(settings: AppSettingsModel): void {
