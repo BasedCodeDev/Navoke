@@ -26,7 +26,7 @@ export function createInspectionWorkflow(sdk: WorkflowSdk): WorkflowDefinition {
       id: "navoke.hunyuan.global.inspect", title: "Hunyuan Studio Sign-in and Inspection",
       aliases: ["notmonsters.hunyuan-studio.inspect"],
       description: "Open a visible Hunyuan profile for sign-in, or inspect a managed session. Pause a generation run before editing its page.",
-      category: "hunyuan", version: "0.4.0", concurrency: 1, requiresBrowser: true, targetUrl: HUNYUAN_GLOBAL_TARGET_URL,
+      category: "hunyuan", version: "0.5.1", concurrency: 1, requiresBrowser: true, targetUrl: HUNYUAN_GLOBAL_TARGET_URL,
       outputKinds: ["json", "screenshot", "download"], uiCapabilities: ["browser.profile"],
       inputFields: [profileField,
         { name: "sessionId", label: "Managed session (optional)", type: "text", help: "Copy the session ID from the run's Lab event. Leave blank to open a visible profile for sign-in." },

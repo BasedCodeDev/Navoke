@@ -25,7 +25,7 @@ describe("workflow plugin packages", () => {
 
     expect(manager.listPlugins()[0]).toMatchObject({
       pluginId: "navoke.hunyuan",
-      version: "0.4.0",
+      version: "0.5.1",
       status: "loaded"
     });
     expect(manager.listWorkflowRegistrations().map((registration) => registration.definition.manifest.id)).toEqual([
@@ -38,19 +38,22 @@ describe("workflow plugin packages", () => {
       .listWorkflowRegistrations()
       .find((registration) => registration.definition.manifest.id === "navoke.hunyuan.global.image-to-model")!.definition;
     expect(globalWorkflow.manifest).toMatchObject({
-      version: "0.4.0",
+      version: "0.5.1",
       targetUrl: "https://hy3d.tencent.ai/studio/creation/prop/geo",
       title: "Hunyuan Global Studio Image to 3D Model",
       requiresBrowser: true,
       outputKinds: ["model", "json"],
       concurrency: 3
     });
-    expect(workflow.manifest.version).toBe("0.4.0");
+    expect(workflow.manifest.version).toBe("0.5.1");
     expect(workflow.manifest.inputFields.map((field) => field.name)).toEqual(["frontImage", "backImage", "leftImage", "rightImage", "topImage", "topology", "profileName", "headless"]);
     expect(manager.listPlugins()[0].capabilities).toContain("browser");
     const registry = createWorkflowRegistry(manager);
     expect(registry.get("notmonsters.hunyuan-studio.image-to-model")).toBe(registry.get("navoke.hunyuan.global.image-to-model"));
     expect(registry.get("notmonsters.hunyuan-studio.inspect")).toBe(registry.get("navoke.hunyuan.global.inspect"));
+    expect(registry.get("notmonsters.hunyuan-studio.image-to-model")!.definition.inputSchema.safeParse({
+      frontImage: "C:\\tmp\\front.png", backImage: "C:\\tmp\\back.png", topology: "Original"
+    }).success).toBe(false);
     expect(workflow.inputSchema.safeParse({ frontImage: "C:\\tmp\\front.png" }).success).toBe(false);
     const parsed = workflow.inputSchema.safeParse({
       frontImage: "C:\\tmp\\front.png",
@@ -209,9 +212,9 @@ describe("workflow plugin packages", () => {
     });
 
     expect(run.workflowId).toBe("navoke.hunyuan.global.image-to-model");
-    expect(run.workflowVersion).toBe("0.4.0");
+    expect(run.workflowVersion).toBe("0.5.1");
     expect(run.pluginId).toBe("navoke.hunyuan");
-    expect(run.pluginVersion).toBe("0.4.0");
+    expect(run.pluginVersion).toBe("0.5.1");
     await runner.deleteRun(run.id);
     store.close();
   });

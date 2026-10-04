@@ -6,7 +6,7 @@ exports.isModelReady = isModelReady;
 exports.manualActionReason = manualActionReason;
 exports.abortableDelay = abortableDelay;
 exports.referenceUrls = referenceUrls;
-exports.verifyRetainedReferences = verifyRetainedReferences;
+exports.requireCompletedPhases = requireCompletedPhases;
 exports.inspectGlb = inspectGlb;
 exports.referenceViews = referenceViews;
 exports.modelMetadata = modelMetadata;
@@ -43,9 +43,9 @@ function abortableDelay(ms, signal) {
 function referenceUrls(images) {
     return [...new Set(images.map((image) => image.src).filter((src) => /_[a-f0-9]{32}\.png(?:[?#]|$)/i.test(src)))];
 }
-function verifyRetainedReferences(original, retained, expected = 2) {
-    if (original.length !== expected || !original.every((url) => retained.some((image) => image.src === url))) {
-        throw new Error("Original geometry did not retain all verified reference images (including both front and rear).");
+function requireCompletedPhases(completed, required) {
+    if (!required.every((phase, index) => completed[index] === phase)) {
+        throw new Error(`Required Hunyuan phases have not completed in order: ${required.join(", ")}.`);
     }
 }
 /** Inspect actual exported geometry; requested face count is not an output measurement. */
@@ -129,14 +129,15 @@ function referenceViews(input) {
         ...(input.topImage ? [{ slot: 6, file: input.topImage, label: "Top View" }] : [])
     ];
 }
-function modelMetadata(input, data) {
+function modelMetadata(input, data, completedPhases) {
+    requireCompletedPhases(completedPhases, ["geometry", "retopology", "texture"]);
     return {
         source: "hunyuan-global-studio", frontImage: input.frontImage, backImage: input.backImage,
         ...(input.leftImage ? { leftImage: input.leftImage } : {}),
         ...(input.rightImage ? { rightImage: input.rightImage } : {}),
         ...(input.topImage ? { topImage: input.topImage } : {}),
         requestedGeometryFaces: 50000, topology: input.topology,
-        retopology: input.topology === "Original" ? null : { type: input.topology, density: "Medium" },
+        retopology: { type: input.topology, density: "Low", completed: true },
         format: "glb", ...inspectGlb(data)
     };
 }

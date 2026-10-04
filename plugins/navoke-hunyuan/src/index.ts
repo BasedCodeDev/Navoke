@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Page } from "playwright";
 import type { ManagedPage, WorkflowContext, WorkflowDefinition, WorkflowField, WorkflowSdk } from "./sdkTypes";
-import { abortableDelay, currentModelText, isModelReady, isModelRunning, manualActionReason, modelFailure, modelMetadata, referenceUrls, referenceViews, verifyRetainedReferences } from "./studioHelpers";
+import { abortableDelay, currentModelText, isModelReady, isModelRunning, manualActionReason, modelFailure, modelMetadata, referenceUrls, referenceViews, requireCompletedPhases } from "./studioHelpers";
 import { createInspectionWorkflow } from "./inspection";
 
 export const HUNYUAN_GLOBAL_WORKFLOW_ID = "navoke.hunyuan.global.image-to-model";
@@ -12,7 +12,7 @@ export const STUDIO_SELECTORS = {
   viewCard: (n: number) => `[class*="h-[730px]"] > div:nth-child(${n})`,
   faceCount: "text=/^50k$/", generate: "text=/^Generate Now$/",
   retopology: 'a[href="/studio/creation/prop/poly"]', topology: (value: string) => `text=/^${value}$/`,
-  medium: "text=/^Medium$/", texture: 'a[href="/studio/creation/prop/texture"]', imageToTexture: "text=/^Image-to-Texture/",
+  low: "text=/^Low$/", texture: 'a[href="/studio/creation/prop/texture"]', imageToTexture: "text=/^Image-to-Texture/",
   download: 'button:has-text("Download")', exportHover: "*:has(> button.toolbar-button-TCrII)", glb: "text=/^glb$/"
 };
 
@@ -35,7 +35,7 @@ export function createWorkflows(sdk: WorkflowSdk): WorkflowDefinition[] {
   const inputSchema = z.object({
     frontImage: z.string().trim().min(1), backImage: z.string().trim().min(1),
     leftImage: z.string().trim().min(1).optional(), rightImage: z.string().trim().min(1).optional(), topImage: z.string().trim().min(1).optional(),
-    topology: z.enum(["Quads", "Triangles", "Original"]).default("Quads"),
+    topology: z.enum(["Quads", "Triangles"], { errorMap: () => ({ message: "Retopology is required. Select Quads or Triangles; Original is no longer supported." }) }).default("Quads"),
     profileName: z.string().trim().regex(/^[\w.-]+$/).default("default"), headless: z.boolean().default(true)
   }).strict();
   const outputSchema = z.object({ artifactIds: z.array(z.string()), summary: z.string(), checkpoint: z.unknown().optional() });
@@ -44,7 +44,7 @@ export function createWorkflows(sdk: WorkflowSdk): WorkflowDefinition[] {
       id: HUNYUAN_GLOBAL_WORKFLOW_ID, title: "Hunyuan Global Studio Image to 3D Model",
       aliases: ["notmonsters.hunyuan-studio.image-to-model"],
       description: "Generate a textured GLB from front, rear and optional left, right and top references in a dedicated browser profile.",
-      category: "hunyuan", version: "0.4.0", concurrency: 3, requiresBrowser: true,
+      category: "hunyuan", version: "0.5.1", concurrency: 3, requiresBrowser: true,
       targetUrl: HUNYUAN_GLOBAL_TARGET_URL, outputKinds: ["model", "json"], uiCapabilities: ["browser.profile"],
       inputFields: [
         ...["front", "back", "left", "right", "top"].map((view): WorkflowField => ({
@@ -52,14 +52,15 @@ export function createWorkflows(sdk: WorkflowSdk): WorkflowDefinition[] {
           type: "fileList", fileValue: "single", maxFiles: 1, required: ["front", "back"].includes(view),
           fileFilters: [{ name: "PNG images", extensions: ["png"] }]
         })),
-        { name: "topology", label: "Topology", type: "select", defaultValue: "Quads", options: ["Quads", "Triangles", "Original"].map(value => ({ label: value, value })), help: "Original preserves 50k geometry. Quads and Triangles use Medium retopology." },
+        { name: "topology", label: "Retopology", type: "select", defaultValue: "Quads", options: ["Quads", "Triangles"].map(value => ({ label: value, value })), help: "Required Low-density retopology before texture painting." },
         profileField,
         { name: "headless", label: "Run headlessly", type: "checkbox", defaultValue: true, help: "Clear to troubleshoot in a visible browser. Sign-in and verification are always visible." }
       ]
     },
     inputSchema, outputSchema,
     async run(input, ctx) {
-      if (!sdk.browser?.acquireManagedPage || !sdk.lab) throw new Error("Update and restart Navoke before running Hunyuan 0.4.0; the managed browser SDK is required.");
+      input = inputSchema.parse(input);
+      if (!sdk.browser?.acquireManagedPage || !sdk.lab) throw new Error("Update and restart Navoke before running Hunyuan 0.5.1; the managed browser SDK is required.");
       const views = referenceViews(input);
       for (const view of views) if (!fs.statSync(view.file).isFile()) throw new Error(`Reference is not a file: ${view.file}`);
       const lab = sdk.lab.forProject(ctx.paths.projectDir);
@@ -94,8 +95,6 @@ export function createWorkflows(sdk: WorkflowSdk): WorkflowDefinition[] {
         if (manualActionReason(body, page.url())) throw new Error("Hunyuan still requires sign-in or verification.");
         if (checkpoint.submission === "submitting") throw new Error("Generation submission was interrupted and its outcome is uncertain. Inspect the existing model before starting another run; no generation was repeated.");
         if (checkpoint.submission !== "none" && !isModelReady(body) && !isModelRunning(body)) throw new Error("The restored page does not show the expected model. No generation was repeated.");
-        const retained = await page.locator("img").evaluateAll(images => images.map(image => ({ src: (image as HTMLImageElement).currentSrc || (image as HTMLImageElement).src })));
-        if (checkpoint.referenceUrls.length && input.topology === "Original") verifyRetainedReferences(checkpoint.referenceUrls, retained, views.length);
         await ctx.event("browser.recovered", "User restored the model and the workflow verified its phase", { checkpoint, sessionId: browser?.id });
       }
       async function text(): Promise<string> {
@@ -220,33 +219,27 @@ export function createWorkflows(sdk: WorkflowSdk): WorkflowDefinition[] {
         await ctx.step("Uploading reference views", 10);
         await uploadViews();
         checkpoint.referenceUrls = referenceUrls(await images());
-        if (input.topology === "Original" && checkpoint.referenceUrls.length !== views.length) throw new Error("Expected all uploaded reference URLs before preserving geometry.");
         await click(STUDIO_SELECTORS.faceCount);
         await generate("Generating 50k prop geometry", "geometry", 25);
-        if (input.topology !== "Original") {
-          checkpoint.phase = "prepare-retopology";
-          checkpoint.submission = "none";
-          await persist();
-          await click(STUDIO_SELECTORS.retopology);
-          await click(STUDIO_SELECTORS.topology(input.topology));
-          await click(STUDIO_SELECTORS.medium);
-          await generate(`Generating ${input.topology.toLowerCase()} retopology`, "retopology", 50);
-        } else await ctx.event("geometry.preserved", "Preserving original 50k geometry for texture painting");
+        checkpoint.phase = "prepare-retopology";
+        checkpoint.submission = "none";
+        await persist();
+        await click(STUDIO_SELECTORS.retopology);
+        await click(STUDIO_SELECTORS.topology(input.topology));
+        await click(STUDIO_SELECTORS.low);
+        await generate(`Generating ${input.topology.toLowerCase()} retopology`, "retopology", 50);
+        requireCompletedPhases(checkpoint.completedPhases, ["geometry", "retopology"]);
+        await ctx.event("retopology.completed", "Low-density retopology completed", { type: input.topology, density: "Low", completed: true });
         checkpoint.phase = "prepare-texture";
         checkpoint.submission = "none";
         await persist();
         await click(STUDIO_SELECTORS.texture);
         await click(STUDIO_SELECTORS.imageToTexture);
-        if (input.topology === "Original") {
-          await click(STUDIO_SELECTORS.multiView);
-          verifyRetainedReferences(checkpoint.referenceUrls, await images(), views.length);
-          await ctx.event("references.reused", "Texture painting reuses all verified geometry references", { referenceUrls: checkpoint.referenceUrls });
-        } else {
-          checkpoint.phase = "upload-texture";
-          checkpoint.submission = "none";
-          await uploadViews();
-        }
+        checkpoint.phase = "upload-texture";
+        checkpoint.submission = "none";
+        await uploadViews();
         await generate("Painting reference textures", "texture", 75);
+        requireCompletedPhases(checkpoint.completedPhases, ["geometry", "retopology", "texture"]);
         checkpoint.phase = "export";
         await persist();
         await ctx.step("Downloading textured GLB", 95);
@@ -261,7 +254,7 @@ export function createWorkflows(sdk: WorkflowSdk): WorkflowDefinition[] {
           ]);
           await download.saveAs(modelPath);
         });
-        const metadata = modelMetadata(input, fs.readFileSync(modelPath));
+        const metadata = modelMetadata(input, fs.readFileSync(modelPath), checkpoint.completedPhases);
         artifactIds.push((await ctx.addArtifact({ kind: "model", name: "prop.glb", path: modelPath, mimeType: "model/gltf-binary", metadata })).id);
         await saveJson("model-manifest.json", metadata);
         checkpoint.phase = "complete";

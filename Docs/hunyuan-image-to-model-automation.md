@@ -1,6 +1,6 @@
 # Hunyuan Global Studio with Playwright
 
-`navoke.hunyuan@0.4.0` provides two workflows:
+`navoke.hunyuan@0.5.1` provides two workflows:
 
 - `navoke.hunyuan.global.image-to-model`: reference images to textured GLB.
 - `navoke.hunyuan.global.inspect`: visible sign-in, page inspection, calibration, and download recovery.
@@ -20,13 +20,14 @@
 
 Front and back PNGs are required. Left, right, and top PNGs are optional; their slot
 assignments remain fixed when intermediate views are omitted. The workflow checks each
-slot's label before uploading. `Quads` is the default; `Triangles` and `Original` are also supported.
+slot's label before uploading. `Quads` is the default; `Triangles` is also supported.
+`Original` is rejected before acquiring a browser because retopology is required.
 
-The pipeline generates 50k geometry. Quads and Triangles use Medium retopology, then
-upload all supplied views again for Image-to-Texture. Original skips retopology and
-checks that every uploaded reference URL remains in the texture stage. Each generation
-must enter a running state before a completed model is accepted. All branches paint
-textures and download a GLB with embedded images.
+The pipeline generates 50k geometry, performs Low retopology, then uploads all
+supplied views again for Image-to-Texture. Each of these three generations must enter
+a running state before a completed model is accepted. Ordered completion evidence
+gates texture painting, export, and metadata. Both topology modes download a textured
+GLB with embedded images.
 
 ## Profiles and sign-in
 
@@ -80,6 +81,8 @@ an inspection-owned page; borrowed generation pages remain owned by their run.
 Generation registers:
 
 - `prop.glb` and `model-manifest.json`, with actual exported geometry and embedded-image counts.
+  `requestedGeometryFaces` describes source generation, not the exported triangle count;
+  completed Low retopology is recorded separately. GLB triangulates Quads exports.
 - `lab-*.json`, screenshots, and `workflow-lab-session.json` for calibration.
 - Shared-profile Playwright trace segments copied into each participating run.
 - A checkpoint and best-effort failure screenshot/inspection when execution fails.
@@ -94,6 +97,9 @@ Update the Navoke runtime before installing this plugin: it needs the managed-br
 Build with `npm.cmd run build`, then install through `navoke --project <project> plugin-install
 <plugin-directory>`. Back up and uninstall older packages before installing a replacement
 version with duplicate workflow IDs.
+Remove the retired installed `notmonsters.hunyuan-studio` package too: its exact workflow
+IDs otherwise take precedence over compatibility aliases. Inputs using `Original` must
+be changed to `Quads` or `Triangles`.
 
 The former `notmonsters.hunyuan-studio` plugin is consolidated into this generic plugin.
 Its generation and inspection IDs are hidden compatibility aliases, while the workflow
@@ -104,8 +110,8 @@ their original provenance. Old inspection inputs using `clientId` need a managed
 ## Verification
 
 Run `npm.cmd run typecheck`, `npm.cmd test`, `npm.cmd run build`, and the three extension
-JavaScript syntax checks documented in AGENTS.md. The unit suite covers all topology
-branches, optional views, uncertain submissions, cancellation, profile-wide recovery,
+JavaScript syntax checks documented in AGENTS.md. The unit suite covers both topology
+modes, rejection of Original, ordered completion evidence, optional views, uncertain submissions, cancellation, profile-wide recovery,
 and shared tracing. After building main, run:
 
 ```powershell
