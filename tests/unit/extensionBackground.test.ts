@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+afterEach(() => vi.useRealTimers());
 
 describe("generic browser extension background controller", () => {
   it("keeps a new background window rendering without activating its window or tab", async () => {
@@ -84,6 +86,23 @@ describe("generic browser extension background controller", () => {
     await harness.sendTabUpdated(42, { status: "complete" }, { url: "https://example.test/" });
 
     expect(injected).toEqual([{ target: { tabId: 42 }, files: ["content.js"] }]);
+  });
+
+  it("repairs already-open HTTP tabs when the extension is reloaded", async () => {
+    const injected: unknown[] = [];
+    const harness = loadBackgroundHarness({
+      tabsCreate: vi.fn(),
+      tabsQuery: async () => [
+        { id: 42, url: "https://example.test/", status: "complete" },
+        { id: 43, url: "chrome://extensions/", status: "complete" }
+      ],
+      tabsGet: async (tabId) => ({ id: tabId, url: "https://example.test/", status: "complete" }),
+      scriptingExecuteScript: async (input) => { injected.push(input); return []; }
+    });
+
+    harness.fireInstalled();
+    await vi.waitFor(() => expect(injected).toEqual([{ target: { tabId: 42 }, files: ["content.js"] }]));
+    expect(harness.lastContentRepair()).toMatchObject({ status: "completed", scanned: 1, injected: 1 });
   });
 
   it("handles open-window controller commands through chrome.windows.create", async () => {
@@ -381,18 +400,112 @@ describe("generic browser extension background controller", () => {
     });
   });
 
-  it("registers an alarm to wake controller polling while the service worker is idle", () => {
+  it("registers an alarm to wake controller polling while the service worker is idle", async () => {
     const harness = loadBackgroundHarness({
       tabsCreate: async () => ({ id: 1 })
     });
 
-    expect(harness.createdAlarms).toEqual([{ name: "navoke-controller-poll", input: { periodInMinutes: 1 } }]);
+    await harness.tickController();
+    expect(harness.createdAlarms).toEqual([{ name: "navoke-controller-poll", input: { periodInMinutes: 0.5 } }]);
+  });
+
+  it("preserves an existing wake deadline when the worker restarts", async () => {
+    const harness = loadBackgroundHarness({ tabsCreate: vi.fn(), existingAlarm: { periodInMinutes: 0.5 } });
+    await harness.tickController();
+    expect(harness.createdAlarms).toEqual([]);
+  });
+
+  it("upgrades the old one-minute wake alarm", async () => {
+    const harness = loadBackgroundHarness({ tabsCreate: vi.fn(), existingAlarm: { periodInMinutes: 1 } });
+    await harness.tickController();
+    expect(harness.createdAlarms).toEqual([{ name: "navoke-controller-poll", input: { periodInMinutes: 0.5 } }]);
+  });
+
+  it.each(["headers", "body"])("recovers after stalled heartbeat %s without reloading", async (stage) => {
+    vi.useFakeTimers();
+    let stalled = true;
+    let requestSignal: AbortSignal | undefined;
+    const harness = loadBackgroundHarness({
+      tabsCreate: vi.fn(),
+      fetch: async (url, options) => {
+        if (url.includes("/heartbeat") && stalled) {
+          requestSignal = (options as RequestInit).signal as AbortSignal;
+          if (stage === "headers") return new Promise(() => {});
+          return { status: 200, ok: true, text: () => new Promise(() => {}) };
+        }
+        return { status: 200, ok: true, text: async () => JSON.stringify(url.includes("/heartbeat") ? { ok: true, compatible: true } : null) };
+      }
+    });
+    const first = harness.tickController();
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(first).resolves.toMatchObject({ ok: false, controllerHeartbeat: { error: expect.stringContaining("timed out") } });
+    expect(requestSignal?.aborted).toBe(true);
+    stalled = false;
+    await expect(harness.tickController()).resolves.toMatchObject({ ok: true, controllerHeartbeat: { ok: true } });
+    await vi.advanceTimersByTimeAsync(0);
+  });
+
+  it("keeps page heartbeats responsive while a browser command is pending, without duplicate execution", async () => {
+    vi.useFakeTimers();
+    let finish!: (value: unknown) => void;
+    const tabsCreate = vi.fn(() => new Promise((resolve) => { finish = resolve; }));
+    let polls = 0;
+    const harness = loadBackgroundHarness({
+      tabsCreate,
+      fetch: async (url) => {
+        const body = url.includes("/commands/next") ? (++polls === 1 ? {
+          id: "slow-open", kind: "controller-command", protocolVersion: 7,
+          command: { kind: "open-tab", url: "https://example.test/" }
+        } : null) : { ok: true, compatible: true };
+        return { status: 200, ok: true, text: async () => JSON.stringify(body) };
+      }
+    });
+    await harness.tickController();
+    await vi.advanceTimersByTimeAsync(0);
+    for (let i = 0; i < 4; i++) {
+      await vi.advanceTimersByTimeAsync(10_000);
+      await expect(harness.sendRuntimeMessage({ type: "controller-heartbeat" })).resolves.toMatchObject({ ok: true });
+    }
+    expect(polls).toBe(1);
+    expect(tabsCreate).toHaveBeenCalledTimes(1);
+    finish({ id: 42 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(harness.lastControllerCommand()).toMatchObject({ status: "completed" });
+    await harness.tickController();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(polls).toBe(2);
+  });
+
+  it("releases a stalled command poll so the alarm can pick up later work", async () => {
+    vi.useFakeTimers();
+    let polls = 0;
+    const harness = loadBackgroundHarness({
+      tabsCreate: vi.fn(),
+      fetch: async (url) => {
+        if (url.includes("/commands/next") && ++polls === 1) return new Promise(() => {});
+        return { status: 200, ok: true, text: async () => JSON.stringify(url.includes("/heartbeat") ? { ok: true, compatible: true } : null) };
+      }
+    });
+    await harness.tickController();
+    await vi.advanceTimersByTimeAsync(10_000);
+    harness.fireAlarm();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(polls).toBe(2);
+  });
+
+  it("returns a bounded error to content scripts when the relay response body stalls", async () => {
+    vi.useFakeTimers();
+    const harness = loadBackgroundHarness({ tabsCreate: vi.fn(), fetch: async () => ({ status: 200, ok: true, text: () => new Promise(() => {}) }) });
+    const relay = harness.sendRuntimeMessage({ type: "api-fetch", path: "/api/extension/heartbeat" });
+    await vi.advanceTimersByTimeAsync(10_000);
+    await expect(relay).resolves.toMatchObject({ type: "api-fetch-error", error: expect.stringContaining("timed out") });
   });
 });
 
 function loadBackgroundHarness(options: {
   tabsCreate(input: unknown): Promise<unknown>;
   tabsGet?: (tabId: number) => Promise<unknown>;
+  tabsQuery?: () => Promise<unknown[]>;
   tabsRemove?: (tabId: number) => Promise<void>;
   tabsUpdate?: (tabId: number, input: unknown) => Promise<unknown>;
   windowsCreate?: (input: unknown) => Promise<unknown>;
@@ -401,6 +514,7 @@ function loadBackgroundHarness(options: {
   debuggerAttach?: (target: unknown, version: string) => Promise<void>;
   debuggerSendCommand?: (target: unknown, method: string, params: unknown) => Promise<void>;
   debuggerDetach?: (target: unknown) => Promise<void>;
+  existingAlarm?: { periodInMinutes: number };
   fetch?: (url: string, options?: unknown) => Promise<{ status: number; ok: boolean; text(): Promise<string> }>;
 }): {
   performControllerCommand(payload: unknown): Promise<unknown>;
@@ -412,12 +526,16 @@ function loadBackgroundHarness(options: {
   sendTabUpdated(tabId: number, changeInfo: unknown, tab: unknown): Promise<void>;
   lastControllerCommand(): unknown;
   lastDownloadEvent(): unknown;
+  lastContentRepair(): unknown;
   createdAlarms: Array<{ name: string; input: unknown }>;
+  fireAlarm(): void;
+  fireInstalled(): void;
 } {
   const background = fs.readFileSync(path.resolve(__dirname, "../../extension/background.js"), "utf8");
   const listeners: Array<(message: unknown, sender: unknown, sendResponse: (value: unknown) => void) => boolean> = [];
   const tabUpdatedListeners: Array<(tabId: number, changeInfo: unknown, tab: unknown) => void> = [];
   const alarmListeners: Array<(alarm: unknown) => void> = [];
+  const installedListeners: Array<() => void> = [];
   const createdAlarms: Array<{ name: string; input: unknown }> = [];
   const context = vm.createContext({
     console,
@@ -426,10 +544,12 @@ function loadBackgroundHarness(options: {
     fetch: vi.fn(options.fetch ?? (async () => ({ status: 204, ok: true, text: async () => "" }))),
     setInterval: vi.fn(),
     setTimeout,
+    clearTimeout,
+    AbortController,
     chrome: {
       runtime: {
         getManifest: () => ({ version: "0.1.0" }),
-        onInstalled: { addListener: vi.fn() },
+        onInstalled: { addListener: (listener: () => void) => installedListeners.push(listener) },
         onStartup: { addListener: vi.fn() },
         onMessage: { addListener: (listener: (message: unknown, sender: unknown, sendResponse: (value: unknown) => void) => boolean) => listeners.push(listener) }
       },
@@ -442,6 +562,7 @@ function loadBackgroundHarness(options: {
       tabs: {
         create: options.tabsCreate,
         get: options.tabsGet ?? vi.fn(),
+        query: options.tabsQuery ?? vi.fn(async () => []),
         remove: options.tabsRemove ?? vi.fn(async () => undefined),
         update: options.tabsUpdate ?? vi.fn(),
         onUpdated: { addListener: (listener: (tabId: number, changeInfo: unknown, tab: unknown) => void) => tabUpdatedListeners.push(listener) }
@@ -457,6 +578,7 @@ function loadBackgroundHarness(options: {
           }
         : undefined,
       alarms: {
+        get: async () => options.existingAlarm,
         create: (name: string, input: unknown) => {
           createdAlarms.push({ name, input });
         },
@@ -481,10 +603,13 @@ function loadBackgroundHarness(options: {
     postDownloadEvent(event: unknown): Promise<void>;
     lastControllerCommand(): unknown;
     lastDownloadEvent(): unknown;
+    lastContentRepair(): unknown;
   };
   return {
     ...api,
     createdAlarms,
+    fireAlarm: () => alarmListeners.forEach((listener) => listener({ name: "navoke-controller-poll" })),
+    fireInstalled: () => installedListeners.forEach((listener) => listener()),
     sendRuntimeMessage(message: unknown, sender?: unknown): Promise<unknown> {
       return new Promise((resolve) => {
         const handled = listeners.some((listener) => listener(message, sender ?? {}, resolve));

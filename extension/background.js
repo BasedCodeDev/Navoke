@@ -2,6 +2,8 @@ const NAVOKE_EXTENSION_PROTOCOL_VERSION = 7;
 const EXTENSION_VERSION = chrome.runtime.getManifest().version;
 const API_BASE_URL = "http://127.0.0.1:39201";
 const CONTROLLER_ID_STORAGE_KEY = "navokeBrowserControllerId";
+const API_REQUEST_TIMEOUT_MS = 10_000;
+const CONTROLLER_ALARM = "navoke-controller-poll";
 
 let controllerIdPromise = null;
 let lastControllerHeartbeat = {
@@ -16,7 +18,12 @@ let lastControllerCommand = {
   status: "not-run"
 };
 let controllerTickInFlight = null;
+let controllerCommandInFlight = null;
 let lastDownloadEvent = {
+  checkedAt: "",
+  status: "not-run"
+};
+let lastContentRepair = {
   checkedAt: "",
   status: "not-run"
 };
@@ -26,21 +33,42 @@ function apiUrl(path) {
   return `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
 }
 
+// Bound the whole response, including its body. A hung local request must not
+// latch the heartbeat/poll loop until the user reloads the extension.
+async function withApiResponse(path, options, read) {
+  const controller = new AbortController();
+  let timer;
+  try {
+    return await Promise.race([
+      (async () => read(await fetch(apiUrl(path), { ...options, signal: controller.signal })))(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error(`Navoke API request timed out after ${API_REQUEST_TIMEOUT_MS}ms: ${path}`));
+          controller.abort();
+        }, API_REQUEST_TIMEOUT_MS);
+      })
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function apiFetch(path, options = {}) {
-  const response = await fetch(apiUrl(path), {
+  return withApiResponse(path, {
     ...options,
     headers: {
       "Content-Type": "application/json",
       ...(options.headers || {})
     }
+  }, async (response) => {
+    if (response.status === 204) return null;
+    const text = await response.text();
+    const body = text ? JSON.parse(text) : null;
+    if (!response.ok) {
+      throw new Error(body?.error || body?.message || `Navoke API request failed with ${response.status}`);
+    }
+    return body;
   });
-  if (response.status === 204) return null;
-  const text = await response.text();
-  const body = text ? JSON.parse(text) : null;
-  if (!response.ok) {
-    throw new Error(body?.error || body?.message || `Navoke API request failed with ${response.status}`);
-  }
-  return body;
 }
 
 async function apiFetchForContent(path, options = {}) {
@@ -48,22 +76,23 @@ async function apiFetchForContent(path, options = {}) {
     return { type: "api-fetch-error", ok: false, status: 400, error: "Unsupported Navoke extension API relay path." };
   }
   try {
-    const response = await fetch(apiUrl(path), {
+    return await withApiResponse(path, {
       method: options.method || "GET",
       headers: {
         "Content-Type": "application/json",
         ...(options.headers || {})
       },
       ...(options.body !== undefined ? { body: String(options.body) } : {})
+    }, async (response) => {
+      const text = await response.text();
+      const body = text ? JSON.parse(text) : null;
+      return {
+        type: "api-fetch-result",
+        ok: response.ok,
+        status: response.status,
+        body
+      };
     });
-    const text = await response.text();
-    const body = text ? JSON.parse(text) : null;
-    return {
-      type: "api-fetch-result",
-      ok: response.ok,
-      status: response.status,
-      body
-    };
   } catch (error) {
     return {
       type: "api-fetch-error",
@@ -79,19 +108,20 @@ async function apiFetchBinaryForContent(path) {
     return { type: "api-fetch-binary-error", ok: false, status: 400, error: "Unsupported Navoke binary relay path." };
   }
   try {
-    const response = await fetch(apiUrl(path));
-    if (!response.ok) {
-      return { type: "api-fetch-binary-error", ok: false, status: response.status, error: `Navoke file request failed with ${response.status}` };
-    }
-    const contentType = response.headers.get("content-type") || "application/octet-stream";
-    const buffer = await response.arrayBuffer();
-    return {
-      type: "api-fetch-binary-result",
-      ok: true,
-      status: response.status,
-      mimeType: contentType,
-      base64: arrayBufferToBase64(buffer)
-    };
+    return await withApiResponse(path, {}, async (response) => {
+      if (!response.ok) {
+        return { type: "api-fetch-binary-error", ok: false, status: response.status, error: `Navoke file request failed with ${response.status}` };
+      }
+      const contentType = response.headers.get("content-type") || "application/octet-stream";
+      const buffer = await response.arrayBuffer();
+      return {
+        type: "api-fetch-binary-result",
+        ok: true,
+        status: response.status,
+        mimeType: contentType,
+        base64: arrayBufferToBase64(buffer)
+      };
+    });
   } catch (error) {
     return {
       type: "api-fetch-binary-error",
@@ -127,6 +157,9 @@ function getControllerId() {
       const next = crypto.randomUUID();
       await chrome.storage.local.set({ [CONTROLLER_ID_STORAGE_KEY]: next });
       return next;
+    }).catch((error) => {
+      controllerIdPromise = null;
+      throw error;
     });
   }
   return controllerIdPromise;
@@ -238,7 +271,8 @@ function controllerDiagnostics() {
     serviceWorkerCheckedAt: new Date().toISOString(),
     lastControllerCommand,
     lastControllerCommandError,
-    lastDownloadEvent
+    lastDownloadEvent,
+    lastContentRepair
   };
 }
 
@@ -404,25 +438,48 @@ async function tickControllerOnce() {
     };
   }
 
+  // Do not make page heartbeats wait for tab creation, injection, or command
+  // acknowledgement. Keep a separate lock so commands are never duplicated.
+  if (!controllerCommandInFlight && heartbeatResult?.compatible !== false) {
+    controllerCommandInFlight = pollControllerCommands()
+      .then(() => { lastControllerCommandError = ""; })
+      .catch((error) => { lastControllerCommandError = error instanceof Error ? error.message : String(error); })
+      .finally(() => { controllerCommandInFlight = null; });
+  }
+  return {
+    ok: true,
+    controllerHeartbeat: lastControllerHeartbeat,
+    heartbeatResult,
+    backgroundDiagnostics: controllerDiagnostics(),
+    commandError: lastControllerCommandError
+  };
+}
+
+// Updating or reloading an unpacked extension leaves already-open pages with
+// invalidated content contexts. Those pages do not fire tabs.onUpdated, so
+// restore the new content script when Chrome starts or updates the extension.
+async function repairExistingTabs() {
+  const checkedAt = new Date().toISOString();
+  if (typeof chrome.tabs?.query !== "function") return;
   try {
-    const commandResult = await pollControllerCommands();
-    lastControllerCommandError = "";
-    return {
-      ok: true,
-      controllerHeartbeat: lastControllerHeartbeat,
-      heartbeatResult,
-      backgroundDiagnostics: controllerDiagnostics(),
-      commandResult: commandResult ?? null
-    };
+    const tabs = await chrome.tabs.query({});
+    const eligible = tabs.filter((tab) =>
+      typeof tab.id === "number" && /^(https?:)\/\//.test(tab.url || tab.pendingUrl || "")
+    );
+    let next = 0;
+    let injected = 0;
+    const failures = [];
+    await Promise.all(Array.from({ length: Math.min(6, eligible.length) }, async () => {
+      while (next < eligible.length) {
+        const tab = eligible[next++];
+        const result = await injectContentScriptIntoTab(tab.id);
+        if (result.injected) injected += 1;
+        else failures.push({ tabId: tab.id, reason: result.reason });
+      }
+    }));
+    lastContentRepair = { checkedAt, status: "completed", scanned: eligible.length, injected, failures: failures.slice(0, 5) };
   } catch (error) {
-    lastControllerCommandError = error instanceof Error ? error.message : String(error);
-    return {
-      ok: false,
-      controllerHeartbeat: lastControllerHeartbeat,
-      heartbeatResult,
-      backgroundDiagnostics: controllerDiagnostics(),
-      commandError: lastControllerCommandError
-    };
+    lastContentRepair = { checkedAt, status: "failed", error: error instanceof Error ? error.message : String(error) };
   }
 }
 
@@ -565,9 +622,20 @@ chrome.downloads?.onChanged?.addListener?.((delta) => {
     );
 });
 
-chrome.runtime.onInstalled?.addListener(() => void tickController());
-chrome.runtime.onStartup?.addListener(() => void tickController());
-chrome.alarms?.create?.("navoke-controller-poll", { periodInMinutes: 1 });
+function recoverExtensionAfterLifecycleEvent() {
+  void tickController();
+  void repairExistingTabs();
+}
+chrome.runtime.onInstalled?.addListener(recoverExtensionAfterLifecycleEvent);
+chrome.runtime.onStartup?.addListener(recoverExtensionAfterLifecycleEvent);
+async function ensureControllerAlarm() {
+  // Recreating an alarm on each worker wake postpones its next firing.
+  const alarm = await chrome.alarms.get(CONTROLLER_ALARM);
+  if (!alarm || alarm.periodInMinutes !== 0.5) {
+    await chrome.alarms.create(CONTROLLER_ALARM, { periodInMinutes: 0.5 });
+  }
+}
+void ensureControllerAlarm().catch((error) => { lastControllerCommandError = String(error); });
 chrome.alarms?.onAlarm?.addListener?.((alarm) => {
   if (alarm?.name === "navoke-controller-poll") void tickController();
 });
@@ -582,8 +650,10 @@ globalThis.__NavokeBrowserControllerBackgroundTest = {
   apiFetchBinaryForContent,
   pollControllerCommands,
   tickController,
+  repairExistingTabs,
   postDownloadEvent,
   lastControllerHeartbeat: () => lastControllerHeartbeat,
   lastControllerCommand: () => lastControllerCommand,
-  lastDownloadEvent: () => lastDownloadEvent
+  lastDownloadEvent: () => lastDownloadEvent,
+  lastContentRepair: () => lastContentRepair
 };

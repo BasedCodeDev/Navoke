@@ -1,11 +1,30 @@
 import fs from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { NAVOKE_EXTENSION_PROTOCOL_VERSION, ExtensionBridge } from "../../src/main/extension/extensionBridge";
 
 const CONTROLLER_CAPABILITIES = ["open-tab", "open-window", "focus-tab", "close-tab"];
 
 describe("ExtensionBridge", () => {
+  it("retains idle controllers across alarm wakes but still expires disconnected controllers and stale pages", () => {
+    vi.useFakeTimers();
+    try {
+      const bridge = new ExtensionBridge();
+      const heartbeat = { controllerId: "idle", protocolVersion: NAVOKE_EXTENSION_PROTOCOL_VERSION, capabilities: CONTROLLER_CAPABILITIES };
+      bridge.controllerHeartbeat(heartbeat);
+      bridge.heartbeat({ clientId: "page", protocolVersion: NAVOKE_EXTENSION_PROTOCOL_VERSION });
+      vi.advanceTimersByTime(65_000);
+      expect(bridge.status().compatibleControllers).toBe(1);
+      expect(bridge.status().compatible).toBe(0);
+      bridge.controllerHeartbeat(heartbeat);
+      vi.advanceTimersByTime(65_000);
+      expect(bridge.status().compatibleControllers).toBe(1);
+      vi.advanceTimersByTime(26_000);
+      expect(bridge.status().compatibleControllers).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
   it("registers compatible browser extension clients", () => {
     const bridge = new ExtensionBridge();
     bridge.heartbeat({
@@ -46,6 +65,20 @@ describe("ExtensionBridge", () => {
       id: "tab-1",
       routingToken: "route-1",
       compatible: true
+    });
+  });
+
+  it("rejects invalidated page contexts and keeps a repaired context healthy", () => {
+    const bridge = new ExtensionBridge();
+    const base = { clientId: "tab-1", protocolVersion: NAVOKE_EXTENSION_PROTOCOL_VERSION, url: "https://example.test/#navoke-tab=route-1" };
+    bridge.heartbeat({ ...base, contextId: "old", controllerHeartbeatOk: false, controllerHeartbeatError: "Extension context invalidated." });
+    expect(bridge.findCompatibleClientForTarget({ mode: "new", routingToken: "route-1" })).toBeUndefined();
+    expect(bridge.status().clients[0]).toMatchObject({ status: "invalidated", compatible: false });
+
+    bridge.heartbeat({ ...base, contextId: "new", controllerHeartbeatOk: true });
+    bridge.heartbeat({ ...base, contextId: "old", controllerHeartbeatOk: false, controllerHeartbeatError: "Extension context invalidated." });
+    expect(bridge.findCompatibleClientForTarget({ mode: "new", routingToken: "route-1" })).toMatchObject({
+      contextId: "new", controllerHeartbeatOk: true, compatible: true
     });
   });
 
@@ -285,6 +318,43 @@ describe("ExtensionBridge", () => {
       openedWindowId: 2,
       openedControllerId: "controller-1"
     });
+  });
+
+  it("waits for a briefly disconnected controller before opening a routed window", async () => {
+    const bridge = new ExtensionBridge();
+    const wait = bridge.ensureRoutedTab({
+      target: { mode: "new", routingToken: "late-route", url: "https://example.test/" },
+      timeoutMs: 2_000
+    });
+    bridge.controllerHeartbeat({ controllerId: "controller-1", protocolVersion: NAVOKE_EXTENSION_PROTOCOL_VERSION, capabilities: CONTROLLER_CAPABILITIES });
+    await vi.waitFor(() => expect(bridge.status().controllerCommandDiagnostics.pendingCount).toBe(1), { timeout: 1_500 });
+    const command = bridge.nextControllerCommand("controller-1")!;
+    bridge.completeControllerCommand(command.id, { ok: true, action: "open-window", tabId: 5, windowId: 6 });
+    bridge.heartbeat({ clientId: "late-tab", protocolVersion: NAVOKE_EXTENSION_PROTOCOL_VERSION, url: "https://example.test/#navoke-tab=late-route" });
+    await expect(wait).resolves.toMatchObject({ id: "late-tab", openedByController: true });
+  });
+
+  it("honors cancellation while waiting for a controller", async () => {
+    const bridge = new ExtensionBridge();
+    const abort = new AbortController();
+    const wait = bridge.ensureRoutedTab({
+      target: { mode: "new", routingToken: "cancelled-route", url: "https://example.test/" },
+      timeoutMs: 2_000,
+      signal: abort.signal
+    });
+    abort.abort();
+    await expect(wait).rejects.toThrow("Operation cancelled");
+    expect(bridge.status().controllerCommandDiagnostics.pendingCount).toBe(0);
+  });
+
+  it("does not route a requested browser profile through another controller", async () => {
+    const bridge = new ExtensionBridge();
+    bridge.controllerHeartbeat({ controllerId: "other-profile", protocolVersion: NAVOKE_EXTENSION_PROTOCOL_VERSION, capabilities: CONTROLLER_CAPABILITIES });
+    await expect(bridge.ensureRoutedTab({
+      target: { mode: "new", routingToken: "profile-route", url: "https://example.test/", controllerId: "requested-profile" },
+      timeoutMs: 20
+    })).rejects.toThrow(/browser controller/i);
+    expect(bridge.status().controllerCommandDiagnostics.pendingCount).toBe(0);
   });
 
   it.each(["window", "tab"] as const)("opens background %s without activating it", async (openMode) => {

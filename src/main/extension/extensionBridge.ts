@@ -9,10 +9,14 @@ const LEGACY_BLINK_ROUTING_TOKEN_PARAM = "based-blink-tab";
 const ROUTING_TOKEN_PARAMS = [NAVOKE_ROUTING_TOKEN_PARAM, LEGACY_BLINK_ROUTING_TOKEN_PARAM] as const;
 
 const CLIENT_TTL_MS = 30_000;
-const CONTROLLER_TTL_MS = 30_000;
+// MV3 workers can sleep between 30s alarms (60s on older extensions).
+// Allow wake/transport jitter without treating a healthy idle controller as gone.
+const CONTROLLER_TTL_MS = 90_000;
 const COMMAND_LEASE_MS = 60_000;
 const FOCUS_COMMAND_LEASE_MS = 15_000;
 const CONTROLLER_COMMAND_LEASE_MS = 90_000;
+const CONTROLLER_COMMAND_FRESH_MS = 45_000;
+const CONTROLLER_READY_WAIT_MS = 20_000;
 const COMMAND_CLIENT_COOLDOWN_MS = 120_000;
 const ROUTED_TAB_CONNECT_TIMEOUT_MS = 45_000;
 
@@ -43,6 +47,7 @@ export interface ExtensionClientStatus {
   status: string;
   protocolVersion: number | null;
   extensionVersion: string;
+  contextId?: string;
   routingToken?: string;
   controllerId?: string;
   tabId?: number;
@@ -316,6 +321,7 @@ export class ExtensionBridge {
     const url = typeof record.url === "string" ? record.url : "";
     const title = typeof record.title === "string" ? record.title : "";
     const extensionVersion = typeof record.extensionVersion === "string" ? record.extensionVersion : "";
+    const contextId = firstNonEmptyString(record.contextId) ?? undefined;
     const capabilities = Array.isArray(record.capabilities)
       ? record.capabilities.filter((capability): capability is string => typeof capability === "string")
       : [];
@@ -326,17 +332,25 @@ export class ExtensionBridge {
     const controllerHeartbeatAt = firstNonEmptyString(record.controllerHeartbeatAt) ?? undefined;
     const controllerHeartbeatError = firstNonEmptyString(record.controllerHeartbeatError) ?? undefined;
     const previous = this.clients.get(clientId);
+    const invalidatedContext = controllerHeartbeatOk === false && /Extension context invalidated/i.test(controllerHeartbeatError ?? "");
+    // A previous extension context can keep posting direct HTTP heartbeats
+    // after a reload. Do not let it replace a healthy new context for the
+    // same tab/session client id.
+    if (invalidatedContext && previous?.controllerHeartbeatOk === true && previous.contextId !== contextId) {
+      return { ok: true, requiredProtocolVersion: NAVOKE_EXTENSION_PROTOCOL_VERSION, compatible: previous.compatible, clientId };
+    }
     const routingToken =
       firstNonEmptyString(record.routingToken) ?? routingTokenFromUrl(url) ?? previous?.routingToken ?? undefined;
-    const compatible = protocolVersion === NAVOKE_EXTENSION_PROTOCOL_VERSION;
+    const compatible = protocolVersion === NAVOKE_EXTENSION_PROTOCOL_VERSION && !invalidatedContext;
 
     const status: ExtensionClientStatus = {
       id: clientId,
       url,
       title,
-      status: compatible ? "connected" : "incompatible",
+      status: invalidatedContext ? "invalidated" : compatible ? "connected" : "incompatible",
       protocolVersion,
       extensionVersion,
+      ...(contextId ? { contextId } : {}),
       ...(routingToken ? { routingToken } : {}),
       ...(controllerId ? { controllerId } : previous?.controllerId ? { controllerId: previous.controllerId } : {}),
       ...(tabId !== undefined ? { tabId } : previous?.tabId !== undefined ? { tabId: previous.tabId } : {}),
@@ -355,11 +369,13 @@ export class ExtensionBridge {
             ? { controllerHeartbeatError: previous.controllerHeartbeatError }
             : {}),
       compatible,
-      ...(compatible
-        ? {}
-        : {
-            incompatibilityReason: `Reload the unpacked Navoke browser extension and refresh browser tabs. App requires extension protocol ${NAVOKE_EXTENSION_PROTOCOL_VERSION}.`
-          }),
+      ...(invalidatedContext
+        ? { incompatibilityReason: "The tab's extension context was invalidated. Navoke is waiting for a fresh content script." }
+        : compatible
+          ? {}
+          : {
+              incompatibilityReason: `Reload the unpacked Navoke browser extension and refresh browser tabs. App requires extension protocol ${NAVOKE_EXTENSION_PROTOCOL_VERSION}.`
+            }),
       lastSeenAt: new Date().toISOString(),
       capabilities
     };
@@ -499,6 +515,38 @@ export class ExtensionBridge {
     return controller;
   }
 
+  private findReadyController(
+    capability: "open-tab" | "open-window",
+    preferredControllerId?: string
+  ): ExtensionControllerStatus | undefined {
+    this.prune();
+    const freshCutoff = Date.now() - CONTROLLER_COMMAND_FRESH_MS;
+    const controllers = [...this.controllers.values()]
+      .filter((controller) =>
+        controller.compatible && controller.capabilities.includes(capability) &&
+        Date.parse(controller.lastSeenAt) >= freshCutoff
+      )
+      .sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt));
+    return preferredControllerId
+      ? controllers.find((controller) => controller.id === preferredControllerId)
+      : controllers[0];
+  }
+
+  private async waitForReadyController(
+    capability: "open-tab" | "open-window",
+    preferredControllerId: string | undefined,
+    timeoutMs: number,
+    signal?: AbortSignal
+  ): Promise<ExtensionControllerStatus> {
+    const deadline = Date.now() + Math.min(timeoutMs, CONTROLLER_READY_WAIT_MS);
+    while (true) {
+      const ready = this.findReadyController(capability, preferredControllerId);
+      if (ready) return ready;
+      if (Date.now() >= deadline) throw new Error(this.noCompatibleControllerMessage(capability));
+      await wait(Math.min(500, deadline - Date.now()), signal);
+    }
+  }
+
   async openTabWithController(input: {
     url: string;
     active?: boolean;
@@ -597,12 +645,26 @@ export class ExtensionBridge {
 
     let openResult: unknown = null;
     let openedSurface: ExtensionOpenedSurface | undefined;
+    const capability = input.target.mode === "new" && input.target.openMode !== "tab" ? "open-window" : "open-tab";
+    const preferredControllerId = input.target.mode === "any" ? undefined : input.target.controllerId;
+    let readyController = this.findReadyController(capability, preferredControllerId);
+    if (!readyController) {
+      try {
+        readyController = await this.waitForReadyController(
+          capability, preferredControllerId, input.timeoutMs ?? CONTROLLER_READY_WAIT_MS, input.signal
+        );
+      } catch (error) {
+        if (input.signal?.aborted) throw error;
+        throw new Error(this.controllerCommandFailureMessage(error));
+      }
+    }
+    const controllerId = readyController.id;
     if (input.target.mode === "new" && input.target.openMode !== "tab") {
       try {
         openResult = await this.openWindowWithController({
           url,
           focused: input.target.background !== true,
-          controllerId: input.target.controllerId,
+          controllerId,
           timeoutMs: Math.min(input.timeoutMs ?? CONTROLLER_COMMAND_LEASE_MS, CONTROLLER_COMMAND_LEASE_MS),
           signal: input.signal
         });
@@ -615,7 +677,7 @@ export class ExtensionBridge {
         openResult = await this.openTabWithController({
           url,
           active: input.target.mode !== "new" || input.target.background !== true,
-          controllerId: input.target.mode === "any" ? undefined : input.target.controllerId,
+          controllerId,
           timeoutMs: Math.min(input.timeoutMs ?? CONTROLLER_COMMAND_LEASE_MS, CONTROLLER_COMMAND_LEASE_MS),
           signal: input.signal
         });
@@ -1394,7 +1456,7 @@ function normalizeDownloadEvent(value: unknown):
 
 function buildControllerDiagnostics(clients: ExtensionClientStatus[]): ExtensionControllerDiagnostics {
   const compatibleClients = clients.filter((client) => client.compatible);
-  const heartbeatClients = compatibleClients.filter(
+  const heartbeatClients = clients.filter(
     (client) => client.controllerHeartbeatAt || client.controllerHeartbeatError || client.controllerHeartbeatOk !== undefined
   );
   const latestHeartbeat = heartbeatClients.sort((a, b) =>
@@ -1406,7 +1468,7 @@ function buildControllerDiagnostics(clients: ExtensionClientStatus[]): Extension
     ...(latestHeartbeat?.controllerHeartbeatAt ? { latestControllerHeartbeatAt: latestHeartbeat.controllerHeartbeatAt } : {}),
     ...(latestHeartbeat?.controllerHeartbeatOk !== undefined ? { latestControllerHeartbeatOk: latestHeartbeat.controllerHeartbeatOk } : {}),
     ...(latestHeartbeat?.controllerHeartbeatError ? { latestControllerHeartbeatError: latestHeartbeat.controllerHeartbeatError } : {}),
-    connectedTabDiagnostics: compatibleClients.map((client) => ({
+    connectedTabDiagnostics: clients.map((client) => ({
       id: client.id,
       url: client.url,
       title: client.title,
@@ -1465,12 +1527,17 @@ function safeExtensionTabUrl(value: string): string {
 function wait(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) return Promise.reject(new Error("Operation cancelled"));
   return new Promise((resolve, reject) => {
-    const timeout = setTimeout(resolve, ms);
+    const timeout = setTimeout(() => {
+      signal?.removeEventListener("abort", abort);
+      resolve();
+    }, ms);
     const abort = () => {
       clearTimeout(timeout);
+      signal?.removeEventListener("abort", abort);
       reject(new Error("Operation cancelled"));
     };
     signal?.addEventListener("abort", abort, { once: true });
+    if (signal?.aborted) abort();
   });
 }
 

@@ -9,8 +9,10 @@ const ROUTING_TOKEN_PARAM = "navoke-tab";
 const LEGACY_BLINK_ROUTING_TOKEN_PARAM = "based-blink-tab";
 const CLIENT_ID_STORAGE_KEY = "navokeBrowserClientId";
 const ROUTING_TOKEN_STORAGE_KEY = "navokeBrowserRoutingToken";
+const contextId = crypto.randomUUID();
 
 const memoryStorage = new Map();
+let contextInvalidated = false;
 let lastControllerHeartbeat = {
   ok: false,
   checkedAt: "",
@@ -67,8 +69,16 @@ function apiUrl(path) {
   return `${API_BASE_URL}${path.startsWith("/") ? path : `/${path}`}`;
 }
 
+function markInvalidatedContext(error) {
+  if (/Extension context invalidated/i.test(error instanceof Error ? error.message : String(error))) {
+    contextInvalidated = true;
+  }
+}
+
 async function apiFetch(path, options = {}) {
+  if (contextInvalidated) throw new Error("Extension context invalidated.");
   const relayed = await relayApiFetch(path, options);
+  if (contextInvalidated) throw new Error("Extension context invalidated.");
   if (relayed) return apiFetchBodyFromRelay(relayed);
 
   const response = await fetch(apiUrl(path), {
@@ -99,7 +109,8 @@ async function relayApiFetch(path, options = {}) {
       }
     });
     if (result?.type === "api-fetch-result" || result?.type === "api-fetch-error") return result;
-  } catch {
+  } catch (error) {
+    markInvalidatedContext(error);
     // Fall back to direct fetch for existing pages where the background has not reloaded yet.
   }
   return null;
@@ -117,13 +128,16 @@ function apiFetchBodyFromRelay(result) {
 }
 
 async function heartbeat() {
+  if (contextInvalidated) return;
   try {
     const tabInfo = await currentTabInfoForHeartbeat();
     const controllerHeartbeat = await controllerHeartbeatForHeartbeat();
+    if (contextInvalidated) return;
     await apiFetch("/api/extension/heartbeat", {
       method: "POST",
       body: JSON.stringify({
         clientId,
+        contextId,
         protocolVersion: NAVOKE_EXTENSION_PROTOCOL_VERSION,
         extensionVersion: EXTENSION_VERSION,
         url: location.href,
@@ -156,6 +170,7 @@ async function controllerHeartbeatForHeartbeat() {
         : { error: result?.controllerHeartbeat?.error || result?.error || "Controller heartbeat did not report success." })
     };
   } catch (error) {
+    markInvalidatedContext(error);
     lastControllerHeartbeat = {
       ok: false,
       checkedAt,
@@ -169,12 +184,14 @@ async function currentTabInfoForHeartbeat() {
   try {
     const result = await chrome.runtime.sendMessage({ type: "current-tab-info" });
     return result?.ok ? result : {};
-  } catch {
+  } catch (error) {
+    markInvalidatedContext(error);
     return {};
   }
 }
 
 async function pollCommands() {
+  if (contextInvalidated) return;
   try {
     const command = await apiFetch(`/api/extension/commands/next?clientId=${encodeURIComponent(clientId)}`);
     if (command) await runCommand(command);
@@ -184,6 +201,7 @@ async function pollCommands() {
 }
 
 async function pollFocusCommands() {
+  if (contextInvalidated) return;
   try {
     const command = await apiFetch(`/api/extension/focus/commands/next?clientId=${encodeURIComponent(clientId)}`);
     if (!command) return;

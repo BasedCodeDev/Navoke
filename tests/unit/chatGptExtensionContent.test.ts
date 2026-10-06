@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import vm from "node:vm";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 describe("generic browser extension content script", () => {
   const extensionDir = path.resolve(__dirname, "../../extension");
@@ -149,6 +149,19 @@ describe("generic browser extension content script", () => {
       controllerHeartbeatOk: false,
       controllerHeartbeatError: "background controller failed"
     });
+  });
+
+  it("stops ghost heartbeats when an old content context is invalidated", async () => {
+    const directFetch = vi.fn(async () => ({ status: 204, ok: true, text: async () => "" }));
+    const harness = loadContentScriptHarness(createFakeElement({ isContentEditable: true }), {
+      runtimeSendMessage: async () => { throw new Error("Extension context invalidated."); },
+      fetch: directFetch
+    });
+
+    await harness.heartbeat();
+    await harness.heartbeat();
+
+    expect(directFetch).not.toHaveBeenCalled();
   });
 
   it("fills contenteditable elements through browser text insertion and dispatches editor events", async () => {

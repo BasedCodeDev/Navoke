@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { spawn, spawnSync } = require("node:child_process");
+const { extractFile } = require("@electron/asar");
 
 async function main() {
   if (process.platform !== "win32") throw new Error("The packaged-app smoke test requires Windows.");
@@ -9,14 +10,15 @@ async function main() {
   if (!executablePath || !fs.existsSync(executablePath)) {
     throw new Error(`Packaged Navoke executable not found: ${executablePath || "<missing>"}`);
   }
+  assertManagedBrowserSdk(executablePath);
   const bundledManifests = readBundledPluginManifests(executablePath);
   if (bundledManifests.length !== 3) {
     throw new Error(`Expected 3 bundled plugin manifests, found ${bundledManifests.length}.`);
   }
   const expectedPlugins = bundledManifests.map((manifest) => `${manifest.id}@${manifest.version}`).sort();
   const expectedWorkflows = bundledManifests.flatMap((manifest) => manifest.workflows).sort();
-  if (expectedWorkflows.length !== 7) {
-    throw new Error(`Expected 7 bundled workflows, found ${expectedWorkflows.length}.`);
+  if (expectedWorkflows.length !== 8) {
+    throw new Error(`Expected 8 bundled workflows, found ${expectedWorkflows.length}.`);
   }
 
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "navoke-package-smoke-"));
@@ -31,7 +33,7 @@ async function main() {
   );
 
   const output = [];
-  const child = spawn(executablePath, [], {
+  const child = spawn(executablePath, ["--disable-gpu"], {
     env: { ...process.env, NAVOKE_USER_DATA_DIR: userDataDir },
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true
@@ -46,7 +48,7 @@ async function main() {
     if (typeof pointer.apiBaseUrl !== "string") throw new Error(`Invalid runtime pointer: ${JSON.stringify(pointer)}`);
     const apiBaseUrl = pointer.apiBaseUrl;
 
-    const health = await fetchJson(`${apiBaseUrl}/api/health`);
+    const health = await waitForHealth(`${apiBaseUrl}/api/health`, child, output, 15_000);
     if (health.ok !== true) throw new Error(`Unexpected health response: ${JSON.stringify(health)}`);
 
     const pluginResult = await fetchJson(`${apiBaseUrl}/api/plugins`);
@@ -105,6 +107,15 @@ async function main() {
   }
 }
 
+function assertManagedBrowserSdk(executablePath) {
+  const asarPath = path.join(path.dirname(executablePath), "resources", "app.asar");
+  const sdkPath = path.join("dist", "main", "workflowSdk", "index.js");
+  const sdk = extractFile(asarPath, sdkPath).toString("utf8");
+  if (!sdk.includes("acquireManagedPage:") || !sdk.includes("lab: { forProject:")) {
+    throw new Error("Packaged Navoke is missing the managed browser SDK required by browser plugins.");
+  }
+}
+
 async function waitForRun(apiBaseUrl, runId, timeoutMs) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -131,6 +142,21 @@ async function fetchJson(url, init) {
   const text = await response.text();
   if (!response.ok) throw new Error(`${init?.method || "GET"} ${url} failed (${response.status}): ${text}`);
   return text ? JSON.parse(text) : null;
+}
+
+async function waitForHealth(url, child, output, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  let lastError;
+  while (Date.now() < deadline) {
+    try {
+      return await fetchJson(url);
+    } catch (error) {
+      lastError = error;
+      if (child.exitCode !== null) break;
+      await wait(250);
+    }
+  }
+  throw new Error(`Packaged Navoke API did not become ready: ${formatError(lastError)}\n${output.join("")}`);
 }
 
 async function waitForJsonFile(filePath, child, output, timeoutMs) {
