@@ -65,7 +65,7 @@ manual intervention, but no longer blocks heartbeat reporting.
 - `git diff --check`: passed. Sandbox build-output write restrictions required
   rerunning test/build outside the sandbox; both reruns succeeded.
 
-## Deployment still required
+## Initial deployment checkpoint (superseded 2026-10-06)
 
 No commit, package install or live extension reload was performed. After approval
 and once asset recovery is idle, package/install the app containing the bridge
@@ -102,3 +102,33 @@ behavior; the 0.1.7 installer is built but must be applied after active runs
 reach safe terminal states. The 0.1.6 installed app cannot be replaced while
 runs are generating or waiting, because an app restart marks interrupted runs
 failed.
+
+## Local deployment — 2026-10-06
+
+Committed the scoped controller repair as `12205c2` on local `main`. An
+isolated archive of that exact commit passed typecheck, 305 tests across 40
+files, extension syntax checks, package build, and the packaged-app smoke test
+(3 bundled plugins, 8 workflows, headless browser and Playwright). The test
+count differs from the 312-test shared working tree because unrelated Hunyuan
+edits remain uncommitted and were excluded from the deployed build.
+
+The installer built from the committed source is
+`release/navoke-0.1.7-committed-source/release/Navoke-Setup-0.1.7-x64.exe`
+(SHA-256 `18288091EA73B0CBC3A20C8432DE8A531FF461FE0E7380FF24C9963E3CE6E502`).
+With no active runs, copied that build's unpacked app to the user installation
+at `C:/Users/User/AppData/Local/Programs/Navoke`. The previous 0.1.6 app is
+backed up under `release/local-upgrade-backup/Navoke-0.1.6-before-0.1.7`.
+Corrected the user Start Menu and public desktop Navoke shortcuts to target
+the updated executable, preserving copies of the prior links under
+`release/local-upgrade-backup/shortcut-before-0.1.7`.
+
+The restarted app reports version 0.1.7 and a healthy local API. Live status
+showed one compatible Chrome controller, four compatible 0.1.12 page clients,
+no invalidated or incompatible clients, and no active runs. The installed
+extension bundle's background script hash matches the committed source.
+There was no new end-to-end ChatGPT or Hunyuan generation run after the update.
+
+Remote publication is still pending. `origin/main` was behind local `main` by
+four prior commits before `12205c2`; automatic approval review rejected a
+push of that full history to the remote. The local commit and installation are
+complete, but the remote repository and GitHub Releases were not changed.

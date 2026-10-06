@@ -293,13 +293,13 @@ For workflows that need the user's normal Chrome account session, use **Browser 
 2. Open **Browser Extension Setup** from the first-run prompt or Plugins view.
 3. In the intended Chrome profile, open `chrome://extensions` and enable **Developer mode**.
 4. Click **Load unpacked** and select the folder shown by Navoke (`extension` when running from source).
-5. Check that a compatible controller reports to Navoke, then refresh open site tabs.
+5. Check that a compatible controller and the intended site tabs report to Navoke.
 6. Choose a workflow that declares the generic browser-extension capability.
 
 The extension is site-agnostic. Plugins own target URLs, selectors, waits, upload sequencing, extraction rules, and manual-action handling, then drive the page through generic browser commands.
 
 The extension connects to `http://127.0.0.1:39201`. If Navoke falls back to another API port, the extension cannot connect. Free port `39201` and restart Navoke; the extension popup does not currently offer an API URL setting.
 
-After a Navoke update, reload the unpacked extension in Chrome and refresh open site tabs. Browser Extension Setup shows the bundled and reporting extension versions. A missing controller report means Navoke has not heard from the extension; it cannot tell whether Chrome has installed it in another profile.
+After a Navoke update, reload the unpacked extension in Chrome. Extension 0.1.12 reinjects its content script into already-open HTTP tabs; refresh a tab only if it still reports stale. Browser Extension Setup shows the bundled and reporting extension versions. A missing controller report means Navoke has not heard from the extension; it cannot tell whether Chrome has installed it in another profile.
 
 This extension does not bypass human verification. If a site asks you to verify, complete that manually in the same Chrome tab and retry or resume the workflow.
