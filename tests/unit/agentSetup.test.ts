@@ -123,9 +123,53 @@ describe("AgentSetupManager", () => {
     const args = ["one two", "$HOME", "it's", ""];
     expect(JSON.parse(execFileSync("navoke", args, { encoding: "utf8" }))).toEqual({ ok: true, env: "1", args });
 
+    const currentContents = fs.readFileSync(launcherPath, "utf8");
+    fs.appendFileSync(launcherPath, "# old version\n");
+    expect((await manager.getStatus()).cli.status).toBe("outdated");
+    expect((await manager.install(["codex"])).errors).toEqual([]);
+    expect(fs.readFileSync(launcherPath, "utf8")).toBe(currentContents);
+
     fs.chmodSync(launcherPath, 0o644);
     expect((await manager.getStatus()).cli.verified).toBe(false);
     expect((await manager.install(["codex"])).status.cli.verified).toBe(true);
+  });
+
+  it.skipIf(process.platform !== "linux")("preserves unrelated files, symlinks and special files at the launcher path", async () => {
+    const { root, homeDir, skillSourceDir, localAppDataDir } = createHarness();
+    const manager = new AgentSetupManager({
+      appVersion: "1.2.3",
+      executablePath: process.execPath,
+      cliScriptPath: path.join(root, "cli.js"),
+      homeDir,
+      localAppDataDir,
+      skillSourceDir,
+      preferences: { get: () => ({ firstRunSeen: true, targets: ["codex"] }), set: () => {} }
+    });
+    const launcher = path.join(homeDir, ".local", "bin", "navoke");
+    fs.mkdirSync(path.dirname(launcher), { recursive: true });
+    async function expectConflict(): Promise<void> {
+      expect((await manager.getStatus()).cli).toMatchObject({ status: "error", verified: false });
+      const result = await manager.install(["codex"]);
+      expect(result.errors).toEqual([expect.stringContaining(`Move the existing file or link at ${launcher}`)]);
+    }
+    fs.writeFileSync(launcher, "personal script");
+    await expectConflict();
+    expect(fs.readFileSync(launcher, "utf8")).toBe("personal script");
+    fs.unlinkSync(launcher);
+
+    const target = path.join(root, "original");
+    fs.symlinkSync(target, launcher);
+    await expectConflict();
+    expect(fs.readlinkSync(launcher)).toBe(target);
+    fs.writeFileSync(target, "existing target");
+    await expectConflict();
+    expect(fs.readlinkSync(launcher)).toBe(target);
+    expect(fs.readFileSync(target, "utf8")).toBe("existing target");
+    fs.unlinkSync(launcher);
+
+    execFileSync("mkfifo", [launcher]);
+    await expectConflict();
+    expect(fs.lstatSync(launcher).isFIFO()).toBe(true);
   });
 
   it("installs the launcher and selected personal skills, then reports them current", async () => {

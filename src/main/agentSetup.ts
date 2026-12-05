@@ -304,11 +304,11 @@ export class AgentSetupManager {
         pathInstructions: 'For Bash or Zsh, add export PATH="$HOME/.local/bin:$PATH" to ~/.bashrc or ~/.zshrc respectively. For Fish, run fish_add_path --prepend --move ~/.local/bin. Open a new terminal and run navoke status. Restart Navoke from that terminal to refresh its PATH.'
       })
     };
-    if (!fs.existsSync(launcherPath)) return { ...detail, status: "missing", verified: false };
 
     try {
       const expected = buildLinuxLauncher(this.options.executablePath, this.options.cliScriptPath);
-      if (fs.readFileSync(launcherPath, "utf8") !== expected) return { ...detail, status: "outdated", verified: false };
+      const status = inspectLinuxLauncher(launcherPath, expected);
+      if (status !== "current") return { ...detail, status, verified: false };
       await this.verifyLauncher(launcherPath);
       return { ...detail, status: "current", verified: true };
     } catch (error) {
@@ -337,7 +337,9 @@ export class AgentSetupManager {
     const launcherPath = this.launcherPath;
     fs.mkdirSync(path.dirname(launcherPath), { recursive: true });
     if (this.platform === "linux") {
-      atomicWriteFile(launcherPath, buildLinuxLauncher(this.options.executablePath, this.options.cliScriptPath), 0o755);
+      const contents = buildLinuxLauncher(this.options.executablePath, this.options.cliScriptPath);
+      const status = inspectLinuxLauncher(launcherPath, contents);
+      atomicWriteFile(launcherPath, contents, 0o755, status === "missing");
       await this.verifyLauncher(launcherPath);
       return;
     }
@@ -420,12 +422,33 @@ function linuxPathResolvesLauncher(launcherPath: string): boolean {
   return false;
 }
 
+const linuxLauncherHeader = "#!/bin/sh\n# Managed by Navoke. Re-run Agent Setup to repair this launcher.\n";
+
+function inspectLinuxLauncher(launcherPath: string, expected: string): "missing" | "outdated" | "current" {
+  const conflict = new Error(`Move the existing file or link at ${launcherPath} aside, then run Agent Setup again.`);
+  const existing = fs.lstatSync(launcherPath, { throwIfNoEntry: false });
+  if (!existing) return "missing";
+  if (!existing.isFile()) throw conflict;
+
+  // Check the descriptor too, in case the directory entry changed after lstat.
+  const fd = fs.openSync(launcherPath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+  try {
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile()) throw conflict;
+    const buffer = Buffer.alloc(Buffer.byteLength(expected));
+    const bytesRead = fs.readSync(fd, buffer, 0, buffer.length, 0);
+    const contents = buffer.toString("utf8", 0, bytesRead);
+    if (!contents.startsWith(linuxLauncherHeader)) throw conflict;
+    return stat.size === bytesRead && contents === expected ? "current" : "outdated";
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 function buildLinuxLauncher(executablePath: string, cliScriptPath: string): string {
   const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
   return [
-    "#!/bin/sh",
-    "# Managed by Navoke. Re-run Agent Setup to repair this launcher.",
-    `ELECTRON_RUN_AS_NODE=1 exec ${quote(executablePath)} ${quote(cliScriptPath)} "$@"`,
+    `${linuxLauncherHeader}ELECTRON_RUN_AS_NODE=1 exec ${quote(executablePath)} ${quote(cliScriptPath)} "$@"`,
     ""
   ].join("\n");
 }
@@ -563,12 +586,13 @@ function atomicReplaceDirectory(sourceDir: string, targetDir: string, marker: Ma
   }
 }
 
-function atomicWriteFile(filePath: string, contents: string, mode?: number): void {
+function atomicWriteFile(filePath: string, contents: string, mode?: number, exclusive = false): void {
   const temporaryPath = `${filePath}.${crypto.randomUUID()}.tmp`;
   try {
     fs.writeFileSync(temporaryPath, contents, "utf8");
     if (mode !== undefined) fs.chmodSync(temporaryPath, mode);
-    fs.renameSync(temporaryPath, filePath);
+    if (exclusive) fs.linkSync(temporaryPath, filePath);
+    else fs.renameSync(temporaryPath, filePath);
   } finally {
     if (fs.existsSync(temporaryPath)) fs.rmSync(temporaryPath, { force: true });
   }
