@@ -80,6 +80,28 @@ describe("PluginManager", () => {
     expect(manager.listWorkflowRegistrations()).toHaveLength(0);
   });
 
+  it("skips bundled and installed plugins in disabled mode and preserves the profile", async () => {
+    const userDataDir = tempDir("navoke-user-data-");
+    const bundledRoot = tempDir("navoke-bundled-plugins-");
+    const installed = createPluginSource("vendor.installed", "0.1.0", "vendor.installed.workflow");
+    const bundled = createPluginSource("vendor.official", "0.1.0", "vendor.official.workflow");
+    copyBundledPlugin(bundledRoot, bundled);
+    const normal = new PluginManager(userDataDir);
+    await normal.installFromPath(installed);
+
+    const disabled = new PluginManager(userDataDir, { disabled: true, bundledPluginRoot: bundledRoot });
+    await disabled.reload();
+    await expect(disabled.installFromPath(bundled)).rejects.toThrow(/plugins are disabled/);
+    await expect(disabled.uninstall("vendor.installed")).rejects.toThrow(/plugins are disabled/);
+    await disabled.reload();
+    expect(disabled.listPlugins()).toEqual([]);
+    expect(disabled.listWorkflowRegistrations()).toEqual([]);
+    expect(fs.readdirSync(normal.rootDir)).toEqual(["vendor.installed"]);
+
+    await normal.reload();
+    expect(normal.listPlugins()[0].status).toBe("loaded");
+  });
+
   it("seeds each bundled plugin version once and preserves an uninstall", async () => {
     const userDataDir = tempDir("navoke-user-data-");
     const bundledRoot = tempDir("navoke-bundled-plugins-");

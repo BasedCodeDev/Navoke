@@ -72,7 +72,10 @@ async function bootstrap(): Promise<void> {
   const userDataDir = app.getPath("userData");
   settingsStore = new AppSettingsStore(userDataDir);
   agentSetupManager = createAgentSetupManager();
-  pluginManager = new PluginManager(userDataDir, { bundledPluginRoot: resolveBundledResourceDir("plugins") });
+  pluginManager = new PluginManager(userDataDir, {
+    disabled: process.argv.includes("--no-workflow-plugins"),
+    bundledPluginRoot: resolveBundledResourceDir("plugins")
+  });
   await pluginManager.reload();
   replaceWorkflowRegistry(createWorkflowRegistry(pluginManager));
   registerIpc();

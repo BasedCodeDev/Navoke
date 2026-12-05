@@ -24,6 +24,20 @@ npm run dev
 
 Project metadata is persisted locally in SQLite under `.navoke`, while each run keeps its own project-root folder and registered artifacts.
 
+### Run the core on Linux
+
+From a clean checkout on a Linux desktop, install the native dependencies and launch Electron with a separate profile. Use the same profile directory on each launch so Navoke can reopen your project.
+
+```bash
+npm ci
+export NAVOKE_USER_DATA_DIR="$PWD/tmp/navoke-core-profile"
+npm run start:core
+```
+
+Choose an empty project folder in the app. Close Navoke and run `npm run start:core` again in the same terminal to reopen it. This command builds the main process, preload, CLI and renderer. Workflow plugin builds, installation and loading are disabled for this launch. You can skip browser extension setup.
+
+Run `npm run test:e2e:core` from a graphical session to verify project reopening, API health and empty plugin and workflow lists using a fresh test profile.
+
 ## Windows installer
 
 Download the latest Windows installer from the GitHub Releases page. The current prerelease is unsigned, so Windows SmartScreen may ask you to confirm that you want to run it. The installer includes the official Navoke workflow plugins and the Chromium runtime used by Playwright workflows.
