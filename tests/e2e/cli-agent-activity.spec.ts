@@ -147,6 +147,11 @@ test.describe("CLI-origin runs", () => {
       const page = await app.firstWindow();
       await page.waitForLoadState("domcontentloaded");
 
+      // Settle both first-run prompts in this isolated profile before testing run activity.
+      await page.evaluate(async () => {
+        await window.navoke.dismissFirstRunAgentSetup();
+        await window.navoke.dismissFirstRunBrowserExtensionSetup();
+      });
       const config = await openProject(page, projectDir);
       expect(config.projectDir).toBe(projectDir);
       expect(config.apiBaseUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
