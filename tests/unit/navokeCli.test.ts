@@ -1,5 +1,8 @@
+import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_API_URL, extractSseMessages, parseNavokeArgs, runCli, watchRun, type WatchRunOptions } from "../../src/cli";
+
+const repositoryCwd = path.resolve("repo");
 
 describe("Navoke CLI", () => {
   it("parses global and run command options", () => {
@@ -151,7 +154,7 @@ describe("Navoke CLI", () => {
     const stdout: string[] = [];
     const requests: Array<{ path: string; body: unknown }> = [];
     const code = await runCli(["run", "test.workflow", "--input", "input.json", "--agent", "codex"], {
-      cwd: "C:\\repo",
+      cwd: repositoryCwd,
       env: {},
       pid: 123,
       stdout: (line) => stdout.push(line),
@@ -172,7 +175,7 @@ describe("Navoke CLI", () => {
         origin: {
           source: "cli",
           agentName: "codex",
-          cwd: "C:\\repo",
+          cwd: repositoryCwd,
           pid: 123,
           cliVersion: "0.1.0"
         }
@@ -187,7 +190,7 @@ describe("Navoke CLI", () => {
     const code = await runCli(
       ["library", "run", "entry-1", "--name", "From Library", "--input-overrides", "overrides.json", "--agent", "codex"],
       {
-        cwd: "C:\\repo",
+        cwd: repositoryCwd,
         env: {},
         pid: 123,
         stdout: (line) => stdout.push(line),
@@ -209,7 +212,7 @@ describe("Navoke CLI", () => {
         origin: {
           source: "cli",
           agentName: "codex",
-          cwd: "C:\\repo",
+          cwd: repositoryCwd,
           pid: 123,
           cliVersion: "0.1.0"
         }

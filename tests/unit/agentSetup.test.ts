@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -88,6 +89,44 @@ describe("AgentSetupManager", () => {
       verifiedLaunchers
     };
   }
+
+  it.skipIf(process.platform !== "linux")("installs an executable Linux launcher and detects missing or shadowed PATH entries", async () => {
+    const { root, homeDir, skillSourceDir, localAppDataDir } = createHarness();
+    const cliScriptPath = path.join(root, "agent's CLI.cjs");
+    fs.writeFileSync(cliScriptPath, `console.log(JSON.stringify({ ok: true, args: process.argv.slice(2), env: process.env.ELECTRON_RUN_AS_NODE }));`);
+    const manager = new AgentSetupManager({
+      appVersion: "1.2.3",
+      executablePath: process.execPath,
+      cliScriptPath,
+      homeDir,
+      localAppDataDir,
+      skillSourceDir,
+      preferences: { get: () => ({ firstRunSeen: true, targets: ["codex"] }), set: () => {} }
+    });
+
+    const shadowDir = path.join(root, "other bin");
+    fs.mkdirSync(shadowDir);
+    fs.writeFileSync(path.join(shadowDir, "navoke"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+    process.env.PATH = shadowDir;
+    const installed = await manager.install(["codex"]);
+    const launcherDir = path.join(homeDir, ".local", "bin");
+    const launcherPath = path.join(launcherDir, "navoke");
+    expect(installed.errors).toEqual([]);
+    expect(installed.status.cli).toMatchObject({ path: launcherPath, status: "current", verified: true, pathConfigured: false });
+    expect(installed.status.cli.pathInstructions).toContain("~/.bashrc");
+    expect(process.env.PATH).toBe(shadowDir);
+
+    process.env.PATH = `${shadowDir}:${launcherDir}`;
+    expect((await manager.getStatus()).cli.pathConfigured).toBe(false);
+    process.env.PATH = `${launcherDir}:${shadowDir}`;
+    expect((await manager.getStatus()).needsAttention).toBe(false);
+    const args = ["one two", "$HOME", "it's", ""];
+    expect(JSON.parse(execFileSync("navoke", args, { encoding: "utf8" }))).toEqual({ ok: true, env: "1", args });
+
+    fs.chmodSync(launcherPath, 0o644);
+    expect((await manager.getStatus()).cli.verified).toBe(false);
+    expect((await manager.install(["codex"])).status.cli.verified).toBe(true);
+  });
 
   it("installs the launcher and selected personal skills, then reports them current", async () => {
     const harness = createHarness();

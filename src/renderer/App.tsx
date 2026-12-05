@@ -328,7 +328,7 @@ export default function App(): JSX.Element {
     onSuccess: (result) => {
       queryClient.setQueryData(["agent-setup"], result.status);
       setAgentSetupErrors(result.errors);
-      if (result.errors.length === 0) setAgentSetupOpen(false);
+      if (result.errors.length === 0 && !result.status.cli.pathInstructions) setAgentSetupOpen(false);
     },
     onError: (error) => {
       setAgentSetupErrors([error instanceof Error ? error.message : String(error)]);
@@ -1279,7 +1279,7 @@ export default function App(): JSX.Element {
 function AgentSetupBanner({ status, onOpen }: { status: NavokeAgentSetupStatus; onOpen(): void }): JSX.Element {
   const selectedAgents = status.agents.filter((agent) => status.targets.includes(agent.target));
   const missingParts = [
-    ...(status.cli.status === "current" ? [] : ["CLI"]),
+    ...(status.cli.status === "current" && status.cli.pathConfigured ? [] : ["CLI"]),
     ...selectedAgents.filter((agent) => agent.status !== "current").map((agent) => agent.label)
   ];
 
@@ -1352,7 +1352,7 @@ function AgentSetupModal({
               Agent Setup
             </h2>
             <p className="mt-1 text-sm text-muted-foreground">
-              Install the Navoke skill and Windows CLI launcher for your coding agents.
+              Install the Navoke skill and CLI launcher for your coding agents.
             </p>
           </div>
           <Button type="button" variant="ghost" size="icon" onClick={() => onClose(targets)} disabled={isInstalling} aria-label="Close agent setup">
@@ -1400,6 +1400,9 @@ function AgentSetupModal({
               <span>PATH: {status.cli.pathConfigured ? "configured" : "missing"}</span>
               <span>Launcher: {status.cli.verified ? "verified" : "not verified"}</span>
             </div>
+            {status.cli.pathInstructions && status.cli.verified ? (
+              <p className="mt-2 text-xs">{status.cli.pathInstructions}</p>
+            ) : null}
             {status.cli.error ? <div className={cn("mt-2 text-xs", toneTextClassNames.danger)}>{status.cli.error}</div> : null}
           </div>
 
