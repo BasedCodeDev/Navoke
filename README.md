@@ -26,17 +26,27 @@ Project metadata is persisted locally in SQLite under `.navoke`, while each run 
 
 ### Run the core on Linux
 
-From a clean checkout on a Linux desktop, install the native dependencies and launch Electron with a separate profile. Use the same profile directory on each launch so Navoke can reopen your project.
+On an x86_64 Linux desktop, start from a clean source checkout and install dependencies there. The verified Omarchy installation used Node 22.23.5 with npm 10.9.11. If your default is another version, prefix each Node or npm command with `mise exec node@22.23.5 --` as shown. If Node 22 and npm 10 are already on your PATH, omit that prefix.
 
 ```bash
-npm ci
-export NAVOKE_USER_DATA_DIR="$PWD/tmp/navoke-core-profile"
-npm run start:core
+mise exec node@22.23.5 -- node --version
+mise exec node@22.23.5 -- npm --version
+mise exec node@22.23.5 -- npm ci
+./node_modules/electron/dist/electron --version
 ```
 
-Choose an empty project folder in the app. Close Navoke and run `npm run start:core` again in the same terminal to reopen it. This command builds the main process, preload, CLI and renderer. Workflow plugin builds, installation and loading are disabled for this launch. You can skip browser extension setup.
+The Electron check should print `v41.5.0` for the current lockfile. On the test desktop, `npm ci` with Node 26.13.1 and npm 11.20.0 exited successfully but left the Electron executable missing.
 
-Run `npm run test:e2e:core` from a graphical session to verify project reopening, API health and empty plugin and workflow lists using a fresh test profile.
+Launch the app from the same checkout with a dedicated profile. This command builds the main process, preload, CLI and renderer and skips workflow plugin builds, installation and loading.
+
+```bash
+export NAVOKE_USER_DATA_DIR="$PWD/tmp/navoke-core-profile"
+mise exec node@22.23.5 -- npm run start:core
+```
+
+Choose an empty project folder. To check the running app, open **Agent Setup**, install the CLI launcher and follow any PATH instructions it displays. Open a fresh terminal and run `navoke status`. To check project reopening, close Navoke and repeat the launch command in the original terminal so it uses the same profile.
+
+For the automated check, run `mise exec node@22.23.5 -- npm run test:e2e:core` from a graphical session. It uses a fresh test profile and checks project reopening, API health and empty plugin and workflow lists.
 
 ## Windows installer
 
