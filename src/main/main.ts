@@ -134,7 +134,7 @@ async function openProject(projectDir: string): Promise<AppConfig> {
 
   const paths = createRuntimePaths(projectDir);
   const eventBus = new RuntimeEventBus();
-  const store = await SqliteStore.open(paths.dbPath);
+  const store = await SqliteStore.open(paths.dbPath, paths.projectDir);
   const runner = new LocalWorkflowRunner(workflows, store, paths, eventBus);
   const manualWaitNotifications = attachManualWaitNotifications(eventBus, store, {
     notify: showManualWaitNotification

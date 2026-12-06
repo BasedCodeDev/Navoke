@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { encodeProjectPath, legacyArtifactRelativePath, recoverArtifactPath, recoverRunDir, resolveProjectPath } from "../runtime/projectFilePaths";
 import fs from "node:fs";
 import path from "node:path";
 import initSqlJs, { type Database as SqlJsDatabase } from "sql.js";
@@ -134,16 +136,18 @@ function rowToWorkflowLibraryEntry(row: Record<string, unknown>): WorkflowLibrar
 export class SqliteStore {
   private constructor(
     private readonly dbPath: string,
-    private readonly db: SqlJsDatabase
+    private readonly db: SqlJsDatabase,
+    private readonly projectDir?: string
   ) {}
 
-  static async open(dbPath: string): Promise<SqliteStore> {
+  static async open(dbPath: string, projectDir?: string): Promise<SqliteStore> {
     fs.mkdirSync(path.dirname(dbPath), { recursive: true });
     const wasmPath = require.resolve("sql.js/dist/sql-wasm.wasm") as string;
     const SQL = await initSqlJs({ locateFile: () => wasmPath });
     const db = fs.existsSync(dbPath) ? new SQL.Database(fs.readFileSync(dbPath)) : new SQL.Database();
-    const store = new SqliteStore(dbPath, db);
+    const store = new SqliteStore(dbPath, db, projectDir && path.resolve(projectDir));
     store.migrate();
+    store.recoverProjectPaths();
     store.recoverInterruptedRuns();
     store.persist();
     return store;
@@ -187,7 +191,7 @@ export class SqliteStore {
         JSON.stringify(normalizeRunOrigin(input.origin)),
         runNumber,
         input.name,
-        input.runDir ?? null,
+        input.runDir ? this.encodePath(input.runDir) : null,
         input.status,
         JSON.stringify(input.input),
         createdAt,
@@ -202,7 +206,7 @@ export class SqliteStore {
   }
 
   listRuns(): RunRecord[] {
-    return this.all<Record<string, unknown>>("select * from runs order by run_number desc, created_at desc").map(rowToRun);
+    return this.all<Record<string, unknown>>("select * from runs order by run_number desc, created_at desc").map((row) => this.readRun(row));
   }
 
   listRunsWithArtifactSummaries(): RunListRecord[] {
@@ -228,7 +232,7 @@ export class SqliteStore {
 
   getRun(id: string): RunRecord | null {
     const row = this.get<Record<string, unknown>>("select * from runs where id = ?", [id]);
-    return row ? rowToRun(row) : null;
+    return row ? this.readRun(row) : null;
   }
 
   deleteRunCascade(id: string): void {
@@ -337,7 +341,7 @@ export class SqliteStore {
     }
     if (patch.runDir !== undefined) {
       sets.push("run_dir = ?");
-      params.push(patch.runDir);
+      params.push(patch.runDir ? this.encodePath(patch.runDir) : null);
     }
     if (patch.status !== undefined) {
       sets.push("status = ?");
@@ -409,7 +413,7 @@ export class SqliteStore {
         input.runId,
         input.kind,
         input.name,
-        input.path,
+        this.encodePath(input.path),
         input.mimeType ?? null,
         fileSize(input.path),
         JSON.stringify(input.metadata ?? null),
@@ -424,13 +428,13 @@ export class SqliteStore {
 
   getArtifact(id: string): ArtifactRecord | null {
     const row = this.get<Record<string, unknown>>("select * from artifacts where id = ?", [id]);
-    return row ? rowToArtifact(row) : null;
+    return row ? this.readArtifact(row) : null;
   }
 
   listArtifacts(runId: string): ArtifactRecord[] {
     return this.all<Record<string, unknown>>("select * from artifacts where run_id = ? order by created_at asc", [
       runId
-    ]).map(rowToArtifact);
+    ]).map((row) => this.readArtifact(row));
   }
 
   updateArtifact(
@@ -441,7 +445,7 @@ export class SqliteStore {
     const params: unknown[] = [];
     if (patch.path !== undefined) {
       sets.push("path = ?", "size = ?");
-      params.push(patch.path, fileSize(patch.path));
+      params.push(this.encodePath(patch.path), fileSize(patch.path));
     }
     if (patch.metadata !== undefined) {
       sets.push("metadata_json = ?");
@@ -458,6 +462,68 @@ export class SqliteStore {
     const artifact = this.getArtifact(id);
     if (!artifact) throw new Error(`Artifact not found after update: ${id}`);
     return artifact;
+  }
+
+  hasStoredRunDir(id: string): boolean {
+    return Boolean(this.get("select run_dir from runs where id = ?", [id])?.run_dir);
+  }
+
+  private encodePath(value: string): string {
+    return this.projectDir ? encodeProjectPath(this.projectDir, value) : value;
+  }
+
+  private readRun(row: Record<string, unknown>): RunRecord {
+    const run = rowToRun(row);
+    if (this.projectDir && run.runDir) {
+      const encoded = this.encodePath(run.runDir);
+      run.runDir = encoded.startsWith("./") ? resolveProjectPath(this.projectDir, encoded) : null;
+    }
+    return run;
+  }
+
+  private readArtifact(row: Record<string, unknown>): ArtifactRecord {
+    const artifact = rowToArtifact(row);
+    if (!this.projectDir) return artifact;
+    const encoded = this.encodePath(artifact.path);
+    if (encoded.startsWith("./")) {
+      artifact.path = resolveProjectPath(this.projectDir, encoded) ?? "";
+    } else if (!path.isAbsolute(encoded) || legacyArtifactRelativePath(encoded, artifact.runId)) {
+      artifact.path = "";
+    }
+    return artifact;
+  }
+
+  private recoverProjectPaths(): void {
+    const root = this.projectDir;
+    if (!root) return;
+    this.db.run("begin");
+    try {
+      const runs = this.all<{ id: string; run_dir: string | null }>("select id, run_dir from runs");
+      const runPaths = new Map<string, { old: string | null; current: string | null }>();
+      for (const run of runs) {
+        const old = run.run_dir;
+        const encoded = old && encodeProjectPath(root, old);
+        const current = encoded?.startsWith("./")
+          ? resolveProjectPath(root, encoded)
+          : old && recoverRunDir(root, old, run.id);
+        runPaths.set(run.id, { old, current });
+        if (current && old !== this.encodePath(current)) {
+          this.db.run("update runs set run_dir = ? where id = ?", [this.encodePath(current), run.id]);
+        }
+      }
+      for (const artifact of this.all<{ id: string; run_id: string; path: string }>("select id, run_id, path from artifacts")) {
+        const encoded = this.encodePath(artifact.path);
+        if (artifact.path.startsWith("./")) continue;
+        const run = runPaths.get(artifact.run_id);
+        const current = encoded.startsWith("./") ? resolveProjectPath(root, encoded)
+          : recoverArtifactPath(root, artifact.path, artifact.run_id, run?.old ?? null, run?.current ?? null);
+        if (current) this.db.run("update artifacts set path = ? where id = ?", [this.encodePath(current), artifact.id]);
+      }
+      this.db.run("commit");
+    } catch (error) {
+      this.db.run("rollback");
+      throw error;
+    }
   }
 
   private recoverInterruptedRuns(): void {
@@ -611,6 +677,12 @@ export class SqliteStore {
   }
 
   private persist(): void {
-    fs.writeFileSync(this.dbPath, Buffer.from(this.db.export()));
+    const temporaryPath = this.dbPath + "." + randomUUID() + ".tmp";
+    try {
+      fs.writeFileSync(temporaryPath, Buffer.from(this.db.export()));
+      fs.renameSync(temporaryPath, this.dbPath);
+    } finally {
+      fs.rmSync(temporaryPath, { force: true });
+    }
   }
 }
