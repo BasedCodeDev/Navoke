@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+version=$(node -p 'require("./package.json").version')
+name="Navoke-Setup-$version-linux-x64.run"
+cp public/assets/app-icon.png release/linux-unpacked/navoke.png
+cd release
+test -x linux-unpacked/navoke
+test -f linux-unpacked/resources/extension/manifest.json
+test -x linux-unpacked/resources/playwright-browsers/chromium-*/chrome-linux64/chrome
+test -x linux-unpacked/resources/playwright-browsers/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell
+
+payload=$(mktemp ./payload.XXXXXXXX)
+trap 'rm -f "$payload"' EXIT
+tar -C linux-unpacked --exclude=resources/playwright-browsers/.links -cf - . | gzip -1 > "$payload"
+digest=$(sha256sum "$payload" | cut -d' ' -f1)
+sed "s/@SHA256@/$digest/" ../build/install-linux.sh > "$name.tmp"
+cat "$payload" >> "$name.tmp"
+chmod +x "$name.tmp"
+mv "$name.tmp" "$name"
+sha256sum "$name" | tee "$name.sha256"
+
+mkdir -p ../website/public/downloads
+cp "$name" "$name.sha256" ../website/public/downloads/

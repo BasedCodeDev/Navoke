@@ -5,7 +5,6 @@ const { spawn, spawnSync } = require("node:child_process");
 const verifyPackage = require("./verify-package.cjs");
 
 async function main() {
-  if (process.platform !== "win32") throw new Error("The packaged-app smoke test requires Windows.");
   const executablePath = path.resolve(process.argv[2] || "");
   if (!executablePath || !fs.existsSync(executablePath)) {
     throw new Error(`Packaged Navoke executable not found: ${executablePath || "<missing>"}`);
@@ -151,6 +150,10 @@ function assertEqual(actual, expected, label) {
 
 function terminateProcessTree(child) {
   if (!child.pid || child.exitCode !== null) return;
+  if (process.platform === "linux") {
+    child.kill();
+    return;
+  }
   spawnSync("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
 }
 

@@ -483,8 +483,19 @@ h1 em {
 
 .release-note {
   margin: 17px 0 0;
-  color: var(--quiet);
-  font-size: 0.66rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.8;
+}
+
+.release-note code {
+  color: var(--ink);
+  font-family: inherit;
+  overflow-wrap: anywhere;
+}
+
+.release-note a {
+  white-space: nowrap;
 }
 
 .gateway-visual {
@@ -2764,7 +2775,6 @@ pre {
 }
 
 .final-cta__content .hero-actions {
-  flex-direction: column;
   gap: 14px;
 }
 

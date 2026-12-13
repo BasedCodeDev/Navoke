@@ -31,7 +31,10 @@ jobs:
         run: npm ci
 
       - name: Build website
-        run: npm run build:site
+        run: npm run draft:site
+
+      - name: Check Linux download and installation
+        run: bash scripts/check-linux-download.sh
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6

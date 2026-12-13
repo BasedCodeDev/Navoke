@@ -56,3 +56,4 @@ Desktop.ini
 tmp/
 temp/
 *.tmp
+/website/public/downloads/

@@ -31,7 +31,7 @@ Finish outstanding runs first. Upgrade and restart Navoke before updating plugin
 
 ### Run on Linux
 
-A packaged Linux installer is coming soon. To run v0.3.0 from source, install Git and Node.js 22 with npm, then clone the release.
+See the [Linux installer](#linux-installer) for the packaged build. To run v0.3.0 from source, install Git and Node.js 22 with npm, then clone the release.
 
 ```bash
 git clone --branch v0.3.0 --depth 1 https://github.com/BasedCodeDev/Navoke.git
@@ -61,6 +61,30 @@ For plugins launching separate Playwright browsers, run `npx playwright install 
 Choose an empty project folder. To check the running app, open **Agent Setup**, install the CLI launcher and follow any PATH instructions it displays. Open a fresh terminal and run `navoke status`. To check project reopening, close Navoke and repeat the launch command in the original terminal so it uses the same profile.
 
 For troubleshooting, `npm run start:core` starts Navoke with `--no-workflow-plugins`. This disables plugin installation and loading while preserving installed plugins. For the automated check, run `mise exec node@22.23.5 -- npm run test:e2e:core` from a graphical session. It uses a fresh test profile and checks project reopening, API health and empty plugin and workflow lists.
+
+## Linux installer
+
+On a glibc-based x86_64 Linux desktop with Electron and Chromium system libraries and unprivileged user namespaces available, download **Linux x64** and its SHA-256 file. From your download folder, replace `<version>` with the downloaded version and run:
+
+```bash
+sha256sum -c Navoke-Setup-<version>-linux-x64.run.sha256
+bash Navoke-Setup-<version>-linux-x64.run
+```
+
+Run as your desktop user without sudo. Open Navoke from the application menu or run `~/.local/opt/navoke/navoke`. The installer includes the browser extension and Playwright Chromium. Install workflow plugins separately. Close Navoke before upgrading and rerun the installer. To uninstall, remove `~/.local/opt/navoke` and `${XDG_DATA_HOME:-$HOME/.local/share}/applications/dev.basedcode.navoke.desktop`. Projects and preferences are stored separately.
+
+### Build and preview locally
+
+After `npm ci` with Node 22 on Linux x64, run `npm run package:linux` for the installer and checksum in `release/`. The build also stages them under `website/public/downloads/`. For a complete local draft, run:
+
+```bash
+npm run draft:site
+bash scripts/check-linux-download.sh
+node scripts/smoke-package.cjs release/linux-unpacked/navoke
+npm run preview:site
+```
+
+The preview at http://127.0.0.1:4174/ serves the local files. These commands do not publish. The Pages workflow builds and checks the installer before deployment on main or manual dispatch.
 
 ## Windows installer
 
