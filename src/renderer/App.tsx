@@ -45,6 +45,9 @@ import {
   getRun,
   getSystemInfo,
   installPlugin,
+  installGithubPlugin,
+  previewGithubPlugin,
+  rollbackPlugin,
   inspectLabSession,
   listLabSessions,
   listPlugins,
@@ -81,6 +84,8 @@ import {
   type WorkflowRunPresentation,
   type WorkflowSummary
 } from "@/lib/api";
+import { isPluginUrl } from "../cli/githubPlugin";
+import { GithubPluginReview } from "@/components/GithubPluginReview";
 import { cn, formatDate, isMotionActiveStatus, statusTone } from "@/lib/utils";
 import { savedLibrarySourceRunIds } from "@/lib/workflowLibrary";
 import {
@@ -542,35 +547,6 @@ export default function App(): JSX.Element {
     mutationFn: focusExtensionClient,
     onSuccess: () => setNewRunFocusError(null),
     onError: (error) => setNewRunFocusError(error instanceof Error ? error.message : String(error))
-  });
-
-  const installPluginMutation = useMutation({
-    mutationFn: installPlugin,
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["plugins"] });
-      void queryClient.invalidateQueries({ queryKey: ["workflows"] });
-      void queryClient.invalidateQueries({ queryKey: ["system"] });
-    },
-    onError: (error) =>
-      setActionError({
-        title: "Could not install plugin",
-        message: error instanceof Error ? error.message : String(error)
-      })
-  });
-
-  const uninstallPluginMutation = useMutation({
-    mutationFn: ({ pluginId, version }: { pluginId: string; version?: string }) => uninstallPlugin(pluginId, version),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["plugins"] });
-      void queryClient.invalidateQueries({ queryKey: ["workflows"] });
-      void queryClient.invalidateQueries({ queryKey: ["runs"] });
-      void queryClient.invalidateQueries({ queryKey: ["system"] });
-    },
-    onError: (error) =>
-      setActionError({
-        title: "Could not uninstall plugin",
-        message: error instanceof Error ? error.message : String(error)
-      })
   });
 
   const selectedRunSummary = (runsQuery.data ?? []).find((run) => run.id === selectedRunId);
@@ -1113,15 +1089,9 @@ export default function App(): JSX.Element {
               browserConnection={browserConnection}
               hasProject={hasProject}
               isLoading={pluginsQuery.isLoading}
-              isInstalling={installPluginMutation.isPending}
-              uninstallingPlugin={`${uninstallPluginMutation.variables?.pluginId ?? ""}@${uninstallPluginMutation.variables?.version ?? ""}`}
-              onInstall={(pluginPath) => installPluginMutation.mutate(pluginPath)}
+              key={apiBaseUrl}
               onBrowserExtensionSetup={() => setBrowserSetupOpen(true)}
-              onUninstall={(pluginId, version) => uninstallPluginMutation.mutate({ pluginId, version })}
-              onRefresh={() => {
-                void queryClient.invalidateQueries({ queryKey: ["plugins"] });
-                void queryClient.invalidateQueries({ queryKey: ["workflows"] });
-              }}
+              onError={setActionError}
             />
           </div>
 
@@ -1709,12 +1679,8 @@ function PluginPanel({
   browserConnection,
   hasProject,
   isLoading,
-  isInstalling,
-  uninstallingPlugin,
-  onInstall,
   onBrowserExtensionSetup,
-  onUninstall,
-  onRefresh
+  onError
 }: {
   plugins: InstalledPluginRecord[];
   workflows: WorkflowSummary[];
@@ -1722,14 +1688,44 @@ function PluginPanel({
   browserConnection: BrowserExtensionConnection;
   hasProject: boolean;
   isLoading: boolean;
-  isInstalling: boolean;
-  uninstallingPlugin: string;
-  onInstall(pluginPath: string): void;
   onBrowserExtensionSetup(): void;
-  onUninstall(pluginId: string, version: string): void;
-  onRefresh(): void;
+  onError(error: { title: string; message: string }): void;
 }): JSX.Element {
+  const queryClient = useQueryClient();
   const [pluginPath, setPluginPath] = useState("");
+  const [notice, setNotice] = useState("");
+  const source = pluginPath.trim();
+  const isUrl = isPluginUrl(source);
+  function refreshPlugins(): void {
+    for (const key of ["plugins", "workflows", "runs", "system"]) {
+      void queryClient.invalidateQueries({ queryKey: [key] });
+    }
+  }
+  const review = useMutation({
+    mutationFn: previewGithubPlugin,
+    onMutate: () => setNotice(""),
+    onSuccess: ({ preview }, request) => {
+      if (!preview) setNotice(`${"pluginId" in request ? request.pluginId : request.url} is up to date.`);
+    },
+    onError: (error) => onError({ title: "Could not check GitHub plugin", message: error.message })
+  });
+  const change = useMutation({
+    mutationFn: (request: { token: string } | { path: string } | { rollback: string } | { uninstall: InstalledPluginRecord }) => {
+      if ("token" in request) return installGithubPlugin(request.token);
+      if ("path" in request) return installPlugin(request.path);
+      if ("rollback" in request) return rollbackPlugin(request.rollback);
+      return uninstallPlugin(request.uninstall.pluginId, request.uninstall.version).then(() => null);
+    },
+    onMutate: () => setNotice(""),
+    onSuccess: (result, request) => {
+      if ("path" in request || ("token" in request && review.variables && "url" in review.variables)) setPluginPath("");
+      setNotice(result ? `${result.plugin.name} ${result.plugin.version} is installed.` : "Plugin uninstalled.");
+      refreshPlugins();
+    },
+    onError: (error) => onError({ title: "Could not change plugin", message: error.message }),
+    onSettled: () => review.reset()
+  });
+  const busy = !hasProject || change.isPending || review.isPending;
   const builtInWorkflows = workflows.filter((workflow) => workflow.plugin.source === "builtin");
   const installedWorkflowCount = workflows.filter((workflow) => workflow.plugin.source === "user").length;
 
@@ -1754,7 +1750,7 @@ function PluginPanel({
               <FolderOpen className="h-4 w-4" />
               Browser extension{browserConnection === "connected" ? " · Connected" : " · Set up"}
             </Button>
-            <Button type="button" variant="outline" size="sm" onClick={onRefresh} disabled={!hasProject}>
+            <Button type="button" variant="outline" size="sm" onClick={refreshPlugins} disabled={busy}>
               <RefreshCcw className="h-4 w-4" />
               Refresh
             </Button>
@@ -1762,22 +1758,39 @@ function PluginPanel({
         </div>
       </CardHeader>
       <CardContent className="flex min-h-0 flex-1 flex-col gap-4 overflow-hidden p-4 pt-2">
-        <div className="grid grid-cols-[1fr_auto] gap-2">
+        <form
+          className="grid grid-cols-[1fr_auto] gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (busy || !source) return;
+            if (isUrl) review.mutate({ url: source });
+            else change.mutate({ path: source });
+          }}
+        >
           <Input
+            aria-label="GitHub repository URL or local plugin folder"
             value={pluginPath}
-            onChange={(event) => setPluginPath(event.target.value)}
-            placeholder="Local plugin folder path containing plugin.json"
-            disabled={!hasProject || isInstalling}
+            onChange={(event) => {
+              setPluginPath(event.target.value);
+              setNotice("");
+            }}
+            placeholder="https://github.com/owner/plugin or local plugin folder"
+            disabled={busy}
           />
-          <Button
-            type="button"
-            onClick={() => onInstall(pluginPath.trim())}
-            disabled={!hasProject || isInstalling || !pluginPath.trim()}
-          >
+          <Button type="submit" disabled={busy || !source}>
             <Upload className="h-4 w-4" />
-            Install
+            {review.isPending ? "Checking…" : isUrl || !source ? "Review plugin" : "Install folder"}
           </Button>
-        </div>
+        </form>
+        {notice ? <p role="status" className="break-words text-sm text-muted-foreground">{notice}</p> : null}
+        {review.data?.preview ? (
+          <GithubPluginReview
+            preview={review.data.preview}
+            pending={change.isPending}
+            onCancel={review.reset}
+            onApprove={(token) => change.mutate({ token })}
+          />
+        ) : null}
 
         {!hasProject ? (
           <div className={cn("rounded-md border p-3 text-sm", toneClassNames.info)}>
@@ -1798,13 +1811,12 @@ function PluginPanel({
 
           {plugins.length === 0 && !isLoading ? (
             <div className="rounded-md border border-dashed p-5 text-sm text-muted-foreground">
-              No user plugins are installed. Built-in workflows remain available.
+              No plugins installed. Paste a public GitHub repository URL above to review a workflow plugin.
             </div>
           ) : null}
 
           {plugins.map((plugin) => {
             const pluginKey = `${plugin.pluginId}@${plugin.version}`;
-            const isUninstalling = uninstallingPlugin === pluginKey;
             return (
               <div key={pluginKey} className="rounded-md border border-border bg-background p-3">
                 <div className="flex items-start justify-between gap-3">
@@ -1831,6 +1843,11 @@ function PluginPanel({
                       {plugin.pluginId} | API {plugin.pluginApiVersion}
                     </div>
                     <div className="mt-1 truncate text-xs text-muted-foreground">{plugin.installPath}</div>
+                    {plugin.github ? (
+                      <p className="mt-1 break-all text-xs text-muted-foreground" title={plugin.github.commit}>
+                        {plugin.github.url} · {plugin.github.commit.slice(0, 12)}
+                      </p>
+                    ) : null}
                     {plugin.error ? <div className={cn("mt-2 text-xs", toneTextClassNames.danger)}>{plugin.error}</div> : null}
                     {plugin.workflows.length > 0 ? (
                       <div className="mt-2 flex flex-wrap gap-1">
@@ -1842,17 +1859,25 @@ function PluginPanel({
                       </div>
                     ) : null}
                   </div>
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    size="sm"
-                    onClick={() => onUninstall(plugin.pluginId, plugin.version)}
-                    disabled={isUninstalling}
-                    title="Uninstall this user plugin version"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                    Uninstall
-                  </Button>
+                  <div className="flex shrink-0 flex-col items-end gap-2">
+                    {plugin.github ? (
+                      <Button type="button" variant="outline" size="sm" disabled={busy}
+                        onClick={() => review.mutate({ pluginId: plugin.pluginId })}>
+                        Check for updates
+                      </Button>
+                    ) : null}
+                    {plugin.previousVersion ? (
+                      <Button type="button" variant="outline" size="sm" disabled={busy}
+                        onClick={() => change.mutate({ rollback: plugin.pluginId })}>
+                        Roll back to {plugin.previousVersion}
+                      </Button>
+                    ) : null}
+                    <Button type="button" variant="destructive" size="sm" disabled={busy}
+                      onClick={() => change.mutate({ uninstall: plugin })}>
+                      <Trash2 className="h-4 w-4" />
+                      Uninstall
+                    </Button>
+                  </div>
                 </div>
               </div>
             );
