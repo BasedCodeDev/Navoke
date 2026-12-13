@@ -33,6 +33,44 @@ interface NavokeProcess {
   waitForEvent(type: string, timeoutMs?: number): Promise<NavokeEvent>;
 }
 
+test("plugin-free core reopens its project with an empty registry", async ({ request }, testInfo) => {
+  const projectDir = testInfo.outputPath("project");
+  const userDataDir = testInfo.outputPath("profile");
+  fs.mkdirSync(projectDir, { recursive: true });
+
+  for (const launch of ["first", "restart"]) {
+    const app = await electron.launch({
+      args: [electronMainPath, "--no-workflow-plugins"],
+      cwd: repoRoot,
+      env: { ...stringEnv(process.env), NAVOKE_USER_DATA_DIR: userDataDir }
+    });
+    try {
+      const page = await app.firstWindow();
+      await page.waitForLoadState("domcontentloaded");
+      let config = await getConfig(page);
+      if (launch === "first") {
+        await expect(page.getByRole("heading", { name: "Navoke", level: 1 })).toBeVisible();
+        expect(config.projectDir).toBeNull();
+        config = await openProject(page, projectDir);
+      } else {
+        await expect(page.getByRole("heading", { name: "Runs" })).toBeVisible();
+      }
+      expect(config.projectDir).toBe(projectDir);
+      const get = async (route: string) => {
+        const response = await request.get(config.apiBaseUrl + route);
+        expect(response.ok()).toBe(true);
+        return response.json();
+      };
+      expect(await get("/api/health")).toEqual({ ok: true });
+      expect((await get("/api/plugins")).plugins).toEqual([]);
+      expect(await get("/api/workflows")).toEqual([]);
+      expect(fs.existsSync(path.join(userDataDir, "plugins"))).toBe(false);
+    } finally {
+      await app.close();
+    }
+  }
+});
+
 test.describe("CLI-origin runs", () => {
   test.setTimeout(90_000);
 
@@ -109,6 +147,11 @@ test.describe("CLI-origin runs", () => {
       const page = await app.firstWindow();
       await page.waitForLoadState("domcontentloaded");
 
+      // Settle both first-run prompts in this isolated profile before testing run activity.
+      await page.evaluate(async () => {
+        await window.navoke.dismissFirstRunAgentSetup();
+        await window.navoke.dismissFirstRunBrowserExtensionSetup();
+      });
       const config = await openProject(page, projectDir);
       expect(config.projectDir).toBe(projectDir);
       expect(config.apiBaseUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);

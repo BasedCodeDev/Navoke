@@ -34,6 +34,7 @@ declare global {
     status: NavokeAgentSetupComponentStatus;
     pathConfigured: boolean;
     verified: boolean;
+    pathInstructions?: string;
     error?: string;
   }
 

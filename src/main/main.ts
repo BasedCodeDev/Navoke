@@ -72,7 +72,10 @@ async function bootstrap(): Promise<void> {
   const userDataDir = app.getPath("userData");
   settingsStore = new AppSettingsStore(userDataDir);
   agentSetupManager = createAgentSetupManager();
-  pluginManager = new PluginManager(userDataDir, { bundledPluginRoot: resolveBundledResourceDir("plugins") });
+  pluginManager = new PluginManager(userDataDir, {
+    disabled: process.argv.includes("--no-workflow-plugins"),
+    bundledPluginRoot: resolveBundledResourceDir("plugins")
+  });
   await pluginManager.reload();
   replaceWorkflowRegistry(createWorkflowRegistry(pluginManager));
   registerIpc();
@@ -131,7 +134,7 @@ async function openProject(projectDir: string): Promise<AppConfig> {
 
   const paths = createRuntimePaths(projectDir);
   const eventBus = new RuntimeEventBus();
-  const store = await SqliteStore.open(paths.dbPath);
+  const store = await SqliteStore.open(paths.dbPath, paths.projectDir);
   const runner = new LocalWorkflowRunner(workflows, store, paths, eventBus);
   const manualWaitNotifications = attachManualWaitNotifications(eventBus, store, {
     notify: showManualWaitNotification

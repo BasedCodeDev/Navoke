@@ -29,6 +29,7 @@ export interface AgentCliSetupStatus {
   status: AgentSetupComponentStatus;
   pathConfigured: boolean;
   verified: boolean;
+  pathInstructions?: string;
   error?: string;
 }
 
@@ -147,23 +148,25 @@ export class PowerShellUserPathEnvironment implements UserPathEnvironment {
 
 export class AgentSetupManager {
   private readonly options: AgentSetupManagerOptions;
+  private readonly platform: NodeJS.Platform;
   private readonly userPathEnvironment: UserPathEnvironment;
   private readonly verifyLauncher: (launcherPath: string) => Promise<void>;
 
   constructor(options: AgentSetupManagerOptions) {
     this.options = options;
+    this.platform = options.platform ?? process.platform;
     this.userPathEnvironment = options.userPathEnvironment ?? new PowerShellUserPathEnvironment();
-    this.verifyLauncher = options.verifyLauncher ?? verifyWindowsLauncher;
+    this.verifyLauncher = options.verifyLauncher ?? (this.platform === "linux" ? verifyLinuxLauncher : verifyWindowsLauncher);
   }
 
   async getStatus(): Promise<AgentSetupStatus> {
     const preferences = normalizePreferences(this.options.preferences.get());
-    const supported = (this.options.platform ?? process.platform) === "win32";
+    const supported = this.platform === "win32" || this.platform === "linux";
     const agents = await this.getAgentStatuses();
     const cli = supported ? await this.getCliStatus() : unsupportedCliStatus(this.launcherPath);
     const selectedAgents = agents.filter((agent) => preferences.targets.includes(agent.target));
     const needsAttention =
-      supported && (cli.status !== "current" || selectedAgents.some((agent) => agent.status !== "current"));
+      supported && (cli.status !== "current" || !cli.pathConfigured || selectedAgents.some((agent) => agent.status !== "current"));
 
     return {
       supported,
@@ -178,8 +181,8 @@ export class AgentSetupManager {
 
   async install(targets: AgentSetupTarget[]): Promise<AgentSetupInstallResult> {
     const normalizedTargets = normalizeTargets(targets);
-    if ((this.options.platform ?? process.platform) !== "win32") {
-      throw new Error("Agent setup is currently supported on Windows only.");
+    if (this.platform !== "win32" && this.platform !== "linux") {
+      throw new Error("Agent setup is currently supported on Windows and Linux.");
     }
 
     this.options.preferences.set({ firstRunSeen: true, targets: normalizedTargets });
@@ -215,6 +218,7 @@ export class AgentSetupManager {
   }
 
   private get launcherPath(): string {
+    if (this.platform === "linux") return path.join(this.options.homeDir, ".local", "bin", "navoke");
     return path.join(this.options.localAppDataDir, "Navoke", "bin", "navoke.cmd");
   }
 
@@ -264,6 +268,7 @@ export class AgentSetupManager {
 
   private async getCliStatus(): Promise<AgentCliSetupStatus> {
     const launcherPath = this.launcherPath;
+    if (this.platform === "linux") return this.getLinuxCliStatus(launcherPath);
     const expectedLauncher = buildWindowsLauncher(this.options.executablePath, this.options.cliScriptPath);
     if (!fs.existsSync(launcherPath)) {
       return { path: launcherPath, status: "missing", pathConfigured: false, verified: false };
@@ -290,6 +295,27 @@ export class AgentSetupManager {
     }
   }
 
+  private async getLinuxCliStatus(launcherPath: string): Promise<AgentCliSetupStatus> {
+    const pathConfigured = linuxPathResolvesLauncher(launcherPath);
+    const detail = {
+      path: launcherPath,
+      pathConfigured,
+      ...(!pathConfigured && {
+        pathInstructions: 'For Bash or Zsh, add export PATH="$HOME/.local/bin:$PATH" to ~/.bashrc or ~/.zshrc respectively. For Fish, run fish_add_path --prepend --move ~/.local/bin. Open a new terminal and run navoke status. Restart Navoke from that terminal to refresh its PATH.'
+      })
+    };
+
+    try {
+      const expected = buildLinuxLauncher(this.options.executablePath, this.options.cliScriptPath);
+      const status = inspectLinuxLauncher(launcherPath, expected);
+      if (status !== "current") return { ...detail, status, verified: false };
+      await this.verifyLauncher(launcherPath);
+      return { ...detail, status: "current", verified: true };
+    } catch (error) {
+      return { ...detail, status: "error", verified: false, error: errorMessage(error) };
+    }
+  }
+
   private installAgentSkill(target: AgentSetupTarget): void {
     if (!fs.existsSync(path.join(this.options.skillSourceDir, "SKILL.md"))) {
       throw new Error(`Bundled Navoke skill was not found at ${this.options.skillSourceDir}.`);
@@ -310,6 +336,13 @@ export class AgentSetupManager {
   private async installCli(): Promise<void> {
     const launcherPath = this.launcherPath;
     fs.mkdirSync(path.dirname(launcherPath), { recursive: true });
+    if (this.platform === "linux") {
+      const contents = buildLinuxLauncher(this.options.executablePath, this.options.cliScriptPath);
+      const status = inspectLinuxLauncher(launcherPath, contents);
+      atomicWriteFile(launcherPath, contents, 0o755, status === "missing");
+      await this.verifyLauncher(launcherPath);
+      return;
+    }
     atomicWriteFile(launcherPath, buildWindowsLauncher(this.options.executablePath, this.options.cliScriptPath));
 
     const launcherDir = path.dirname(launcherPath);
@@ -375,6 +408,51 @@ export function windowsPathContains(currentPath: string, entry: string): boolean
   return splitWindowsPath(currentPath).some((candidate) => normalizeWindowsPathEntry(candidate) === normalizedEntry);
 }
 
+function linuxPathResolvesLauncher(launcherPath: string): boolean {
+  for (const entry of (process.env.PATH ?? "").split(":")) {
+    const candidate = path.resolve(entry, "navoke");
+    try {
+      if (!fs.statSync(candidate).isFile()) continue;
+      fs.accessSync(candidate, fs.constants.X_OK);
+      return fs.realpathSync(candidate) === fs.realpathSync(launcherPath);
+    } catch {
+      continue;
+    }
+  }
+  return false;
+}
+
+const linuxLauncherHeader = "#!/bin/sh\n# Managed by Navoke. Re-run Agent Setup to repair this launcher.\n";
+
+function inspectLinuxLauncher(launcherPath: string, expected: string): "missing" | "outdated" | "current" {
+  const conflict = new Error(`Move the existing file or link at ${launcherPath} aside, then run Agent Setup again.`);
+  const existing = fs.lstatSync(launcherPath, { throwIfNoEntry: false });
+  if (!existing) return "missing";
+  if (!existing.isFile()) throw conflict;
+
+  // Check the descriptor too, in case the directory entry changed after lstat.
+  const fd = fs.openSync(launcherPath, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW | fs.constants.O_NONBLOCK);
+  try {
+    const stat = fs.fstatSync(fd);
+    if (!stat.isFile()) throw conflict;
+    const buffer = Buffer.alloc(Buffer.byteLength(expected));
+    const bytesRead = fs.readSync(fd, buffer, 0, buffer.length, 0);
+    const contents = buffer.toString("utf8", 0, bytesRead);
+    if (!contents.startsWith(linuxLauncherHeader)) throw conflict;
+    return stat.size === bytesRead && contents === expected ? "current" : "outdated";
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+function buildLinuxLauncher(executablePath: string, cliScriptPath: string): string {
+  const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+  return [
+    `${linuxLauncherHeader}ELECTRON_RUN_AS_NODE=1 exec ${quote(executablePath)} ${quote(cliScriptPath)} "$@"`,
+    ""
+  ].join("\n");
+}
+
 export function buildWindowsLauncher(executablePath: string, cliScriptPath: string): string {
   return [
     "@echo off",
@@ -425,6 +503,15 @@ export async function verifyWindowsLauncher(launcherPath: string): Promise<void>
     windowsVerbatimArguments: true,
     maxBuffer: 1024 * 1024
   });
+  checkLauncherResponse(stdout);
+}
+
+async function verifyLinuxLauncher(launcherPath: string): Promise<void> {
+  const { stdout } = await execFileAsync(launcherPath, ["help"]);
+  checkLauncherResponse(stdout);
+}
+
+function checkLauncherResponse(stdout: string): void {
   const result = JSON.parse(stdout.trim()) as { ok?: unknown };
   if (result.ok !== true) throw new Error("The Navoke CLI launcher did not return a successful response.");
 }
@@ -499,11 +586,13 @@ function atomicReplaceDirectory(sourceDir: string, targetDir: string, marker: Ma
   }
 }
 
-function atomicWriteFile(filePath: string, contents: string): void {
+function atomicWriteFile(filePath: string, contents: string, mode?: number, exclusive = false): void {
   const temporaryPath = `${filePath}.${crypto.randomUUID()}.tmp`;
   try {
     fs.writeFileSync(temporaryPath, contents, "utf8");
-    fs.renameSync(temporaryPath, filePath);
+    if (mode !== undefined) fs.chmodSync(temporaryPath, mode);
+    if (exclusive) fs.linkSync(temporaryPath, filePath);
+    else fs.renameSync(temporaryPath, filePath);
   } finally {
     if (fs.existsSync(temporaryPath)) fs.rmSync(temporaryPath, { force: true });
   }
@@ -515,7 +604,7 @@ function unsupportedCliStatus(launcherPath: string): AgentCliSetupStatus {
     status: "error",
     pathConfigured: false,
     verified: false,
-    error: "Agent setup is currently supported on Windows only."
+    error: "Agent setup is currently supported on Windows and Linux."
   };
 }
 

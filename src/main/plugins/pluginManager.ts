@@ -17,6 +17,7 @@ interface LoadedPluginVersion {
 }
 
 interface PluginManagerOptions {
+  disabled?: boolean;
   bundledPluginRoot?: string;
 }
 
@@ -30,12 +31,14 @@ type WorkflowFactory = (sdk: WorkflowSdk) => WorkflowDefinition[] | Promise<Work
 const BUNDLED_PLUGIN_SEED_STATE_FILE = ".bundled-seed-state.json";
 
 export class PluginManager {
+  private readonly disabled: boolean;
   private readonly pluginRoot: string;
   private readonly bundledPluginRoot?: string;
   private installedPlugins: InstalledPluginRecord[] = [];
   private workflowRegistrations: WorkflowRegistration[] = [];
 
   constructor(userDataDir: string, options: PluginManagerOptions = {}) {
+    this.disabled = options.disabled ?? false;
     this.pluginRoot = path.join(userDataDir, "plugins");
     this.bundledPluginRoot = options.bundledPluginRoot ? path.resolve(options.bundledPluginRoot) : undefined;
   }
@@ -53,6 +56,7 @@ export class PluginManager {
   }
 
   async reload(): Promise<void> {
+    if (this.disabled) return;
     fs.mkdirSync(this.pluginRoot, { recursive: true });
     this.seedBundledPlugins();
     const sdk = createWorkflowSdk();
@@ -69,6 +73,7 @@ export class PluginManager {
   }
 
   async installFromPath(sourcePath: string): Promise<PluginInstallResult> {
+    if (this.disabled) throw new Error("Workflow plugins are disabled for this launch.");
     const sourceDir = path.resolve(sourcePath);
     const manifest = readPluginManifest(path.join(sourceDir, PLUGIN_MANIFEST_FILE));
     const targetDir = this.resolvePluginVersionDir(manifest.id, manifest.version);
@@ -85,6 +90,7 @@ export class PluginManager {
   }
 
   async uninstall(pluginId: string, version?: string): Promise<void> {
+    if (this.disabled) throw new Error("Workflow plugins are disabled for this launch.");
     const id = pluginId.trim();
     if (!id) throw new Error("Plugin id is required.");
 

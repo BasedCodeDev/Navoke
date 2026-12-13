@@ -7,6 +7,8 @@ description: Use when driving the Navoke browser workflow automation app from th
 
 Use `navoke` only when the Navoke desktop app is already running with a project open. The CLI talks to the app's local API and does not start a separate runtime.
 
+On Linux, use Agent Setup to install the skill and the CLI launcher at `~/.local/bin/navoke`. Follow its PATH instructions if needed, then open a terminal in the project folder and run `navoke status`.
+
 On Windows, use Navoke's Agent Setup screen to install or update this skill and the CLI launcher. If the current agent session has not picked up the updated user `PATH`, invoke the launcher directly:
 
 ```powershell

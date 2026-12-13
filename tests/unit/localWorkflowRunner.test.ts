@@ -643,11 +643,11 @@ describe("LocalWorkflowRunner", () => {
     store.close();
   });
 
-  it("renames inactive runs and moves stored run data", async () => {
+  it("renames and deletes inactive runs with project-relative paths", async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bwa-runner-"));
     tempDirs.push(dir);
     const paths = createRuntimePaths(dir);
-    const store = await SqliteStore.open(paths.dbPath);
+    const store = await SqliteStore.open(paths.dbPath, paths.projectDir);
     const runner = new LocalWorkflowRunner(new Map(), store, paths, new RuntimeEventBus());
     const runId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
     const oldRunDir = getRunDir(paths, "Old Run Name", runId, 7);
@@ -708,6 +708,9 @@ describe("LocalWorkflowRunner", () => {
     expect(runInputs.runDir).toBe(newRunDir);
     expect(runInputs.input.copied.images[0]).toBe(path.join(newRunDir, "inputs", "images", "01-source.png"));
 
+    await runner.deleteRun(run.id);
+    expect(fs.existsSync(newRunDir)).toBe(false);
+    expect(store.getArtifact(artifact.id)).toBeNull();
     store.close();
   });
 

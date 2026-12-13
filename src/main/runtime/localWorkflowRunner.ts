@@ -1,3 +1,4 @@
+import { isRealPathWithin } from "./projectFilePaths";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -316,10 +317,12 @@ export class LocalWorkflowRunner {
       if (runDir === internalRoot || runDir.startsWith(`${internalRoot}${path.sep}`)) {
         throw new Error(`Refusing to delete internal project path as run data: ${runDir}`);
       }
+      if (fs.existsSync(runDir)) this.assertRunDirIsSafe(runDir);
       fs.rmSync(runDir, { recursive: true, force: true });
       return;
     }
 
+    if (this.store.hasStoredRunDir(run.id)) throw new Error("Run folder is unavailable in this project.");
     this.deleteLegacyRunArtifactDir(run.id);
   }
 
@@ -329,11 +332,15 @@ export class LocalWorkflowRunner {
     if (runArtifactDir === artifactRoot || !runArtifactDir.startsWith(`${artifactRoot}${path.sep}`)) {
       throw new Error(`Refusing to delete artifact path outside artifact directory: ${runArtifactDir}`);
     }
+    if (fs.existsSync(runArtifactDir) && !isRealPathWithin(this.paths.projectDir, runArtifactDir)) {
+      throw new Error("Refusing to delete artifact path outside the project.");
+    }
     fs.rmSync(runArtifactDir, { recursive: true, force: true });
   }
 
   private renameRunData(run: RunRecord, runName: string): { runDir: string | null; input: unknown; output: unknown } {
     if (!run.runDir) {
+      if (this.store.hasStoredRunDir(run.id)) throw new Error("Run folder is unavailable in this project.");
       return { runDir: null, input: run.input, output: run.output };
     }
 
@@ -369,7 +376,7 @@ export class LocalWorkflowRunner {
       for (const artifact of this.store.listArtifacts(run.id)) {
         const nextPath = replacePathReferences(artifact.path, oldRunDir, finalRunDir);
         this.store.updateArtifact(artifact.id, {
-          path: typeof nextPath === "string" ? nextPath : artifact.path,
+          path: typeof nextPath === "string" && nextPath !== artifact.path ? nextPath : undefined,
           metadata: replacePathReferences(artifact.metadata, oldRunDir, finalRunDir)
         });
       }
@@ -425,7 +432,7 @@ export class LocalWorkflowRunner {
     if (isSameOrChildPath(runDir, internalRoot)) {
       return false;
     }
-    return true;
+    return !fs.existsSync(runDir) || isRealPathWithin(projectRoot, runDir);
   }
 
   private async drain(): Promise<void> {

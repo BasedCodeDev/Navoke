@@ -24,6 +24,30 @@ npm run dev
 
 Project metadata is persisted locally in SQLite under `.navoke`, while each run keeps its own project-root folder and registered artifacts.
 
+### Run the core on Linux
+
+On an x86_64 Linux desktop, start from a clean source checkout and install dependencies there. The verified Omarchy installation used Node 22.23.5 with npm 10.9.11. If your default is another version, prefix each Node or npm command with `mise exec node@22.23.5 --` as shown. If Node 22 and npm 10 are already on your PATH, omit that prefix.
+
+```bash
+mise exec node@22.23.5 -- node --version
+mise exec node@22.23.5 -- npm --version
+mise exec node@22.23.5 -- npm ci
+./node_modules/electron/dist/electron --version
+```
+
+The Electron check should print `v41.5.0` for the current lockfile. On the test desktop, `npm ci` with Node 26.13.1 and npm 11.20.0 exited successfully but left the Electron executable missing.
+
+Launch the app from the same checkout with a dedicated profile. This command builds the main process, preload, CLI and renderer and skips workflow plugin builds, installation and loading.
+
+```bash
+export NAVOKE_USER_DATA_DIR="$PWD/tmp/navoke-core-profile"
+mise exec node@22.23.5 -- npm run start:core
+```
+
+Choose an empty project folder. To check the running app, open **Agent Setup**, install the CLI launcher and follow any PATH instructions it displays. Open a fresh terminal and run `navoke status`. To check project reopening, close Navoke and repeat the launch command in the original terminal so it uses the same profile.
+
+For the automated check, run `mise exec node@22.23.5 -- npm run test:e2e:core` from a graphical session. It uses a fresh test profile and checks project reopening, API health and empty plugin and workflow lists.
+
 ## Windows installer
 
 Download the latest Windows installer from the GitHub Releases page. The current prerelease is unsigned, so Windows SmartScreen may ask you to confirm that you want to run it. The installer includes the official Navoke workflow plugins and the Chromium runtime used by Playwright workflows.

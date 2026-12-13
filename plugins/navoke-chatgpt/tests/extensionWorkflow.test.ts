@@ -13,6 +13,8 @@ import { createWorkflowSdk } from "../../../src/main/workflowSdk";
 
 type FakeFindCompatibleClientForTarget = ReturnType<typeof createWorkflowSdk>["extension"]["browser"]["findCompatibleClientForTarget"];
 
+const sourceImagePath = path.join(os.tmpdir(), "source.png");
+
 function output(subjectIndex: number, base64: string) {
   return { subjectIndex, mimeType: "image/png", base64 };
 }
@@ -83,7 +85,7 @@ describe("ChatGPT plugin browser-extension workflows", () => {
   it("defaults the image-prompt workflow to a routed new window and one source image", () => {
     const workflow = workflows.find((candidate) => candidate.manifest.id === "navoke.chatgpt.extension-image-prompt-transform")!;
     const parsed = workflow.inputSchema.safeParse({
-      image: "C:\\tmp\\source.png",
+      image: sourceImagePath,
       prompt: "Remove the background."
     });
     expect(parsed.success).toBe(true);
@@ -435,7 +437,7 @@ describe("ChatGPT plugin browser-extension workflows", () => {
     const generatedBase64 = Buffer.from("single image prompt generated output").toString("base64");
     const { actions, artifacts, run } = runPromptImageWithFakeBrowser({
       workflowId: "navoke.chatgpt.extension-image-prompt-transform",
-      image: "C:\\tmp\\source.png",
+      image: sourceImagePath,
       prompt: "Remove the background.",
       imageExtractResult: {
         images: [
@@ -1462,7 +1464,7 @@ function runSequenceWithFakeBrowser(input: {
   const run = workflow
     .run(
       workflow.inputSchema.parse({
-        sourceImages: ["C:\\tmp\\source.png"],
+        sourceImages: [sourceImagePath],
         masterPrompt: input.masterPrompt,
         masterPromptSuffix: input.masterPromptSuffix,
         prompts: input.prompts,

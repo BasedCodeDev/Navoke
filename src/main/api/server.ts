@@ -1,3 +1,4 @@
+import { isRealPathWithin } from "../runtime/projectFilePaths";
 import http, { type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import fs from "node:fs";
@@ -340,7 +341,7 @@ export class ApiServer {
         }
         const requestedAssetPath = (req.params as Record<string, string | undefined>)[0] ?? "";
         const assetPath = resolveArtifactAssetPath(artifact.path, requestedAssetPath);
-        if (!fs.existsSync(assetPath) || !fs.statSync(assetPath).isFile()) {
+        if (!isRealPathWithin(path.dirname(artifact.path), assetPath) || !fs.statSync(assetPath).isFile()) {
           res.status(404).json({ error: "Artifact asset not found" });
           return;
         }
