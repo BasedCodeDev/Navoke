@@ -1,12 +1,12 @@
 # Navoke
 
-**Turn websites into reusable actions.**
+**Give agents an API for the apps you use.**
 
-Capture once. Reuse whenever. Click to run, or let an agent call it.
+Turn tasks in apps without a usable API into reusable workflows. Run them in Navoke or let agents call them through its local API or CLI.
 
 [navoke.basedcode.dev](https://navoke.basedcode.dev) · [GitHub](https://github.com/BasedCodeDev/Navoke)
 
-Navoke is a local Electron app for durable browser-driven workflows. The current implementation includes:
+Navoke is a local Electron app for running workflows. Plugins can automate browser tasks or process local files, such as rendering 3D models.
 
 - Electron + React + Vite + TypeScript desktop shell.
 - Local API server with SSE progress events.
@@ -26,6 +26,13 @@ Project metadata is persisted locally in SQLite under `.navoke`, while each run 
 
 ### Run on Linux
 
+A packaged Linux installer is coming soon. To run v0.2.0 from source, install Git and Node.js 22 with npm, then clone the release.
+
+```bash
+git clone --branch v0.2.0 --depth 1 https://github.com/BasedCodeDev/Navoke.git
+cd Navoke
+```
+
 On an x86_64 Linux desktop, start from a clean source checkout and install dependencies there. The verified Omarchy installation used Node 22.23.5 with npm 10.9.11. If your default is another version, prefix each Node or npm command with `mise exec node@22.23.5 --` as shown. If Node 22 and npm 10 are already on your PATH, omit that prefix.
 
 ```bash
@@ -44,13 +51,15 @@ export NAVOKE_USER_DATA_DIR="$PWD/tmp/navoke-profile"
 mise exec node@22.23.5 -- npm start
 ```
 
+For plugins that use Playwright, run `npx playwright install chromium` in the checkout.
+
 Choose an empty project folder. To check the running app, open **Agent Setup**, install the CLI launcher and follow any PATH instructions it displays. Open a fresh terminal and run `navoke status`. To check project reopening, close Navoke and repeat the launch command in the original terminal so it uses the same profile.
 
 For troubleshooting, `npm run start:core` starts Navoke with `--no-workflow-plugins`. This disables plugin installation and loading while preserving installed plugins. For the automated check, run `mise exec node@22.23.5 -- npm run test:e2e:core` from a graphical session. It uses a fresh test profile and checks project reopening, API health and empty plugin and workflow lists.
 
 ## Windows installer
 
-Download the latest Windows installer from the GitHub Releases page. The current prerelease is unsigned, so Windows SmartScreen may ask you to confirm that you want to run it. The installer includes the Chromium runtime used by Playwright workflows. Install workflow plugins separately.
+[Download Navoke v0.2.0 for Windows x64](https://github.com/BasedCodeDev/Navoke/releases/download/v0.2.0/Navoke-Setup-0.2.0-x64.exe) or [view release notes and checksum](https://github.com/BasedCodeDev/Navoke/releases/tag/v0.2.0). The installer is unsigned, so Windows SmartScreen may ask you to confirm that you want to run it. The installer includes the Chromium runtime used by Playwright workflows. Install workflow plugins separately.
 
 After opening a project, Navoke offers **Browser Extension Setup** on first run. You can reopen it from **Plugins → Browser extension**. In the intended Chrome profile, open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select the bundled folder shown by Navoke.
 
@@ -73,7 +82,7 @@ npm run build:site
 npm run preview:site
 ```
 
-GitHub Actions deploys the production build to GitHub Pages from `master`. To publish at `navoke.basedcode.dev`:
+GitHub Actions deploys the production build to GitHub Pages from `main`. To publish at `navoke.basedcode.dev`:
 
 1. In the repository's **Settings → Pages**, select **GitHub Actions** as the source.
 2. Set the custom domain to `navoke.basedcode.dev`.
@@ -161,9 +170,9 @@ The workflow plugins live in separate repositories. Each repository root contain
 
 | Repository | Plugin ID |
 | --- | --- |
-| `Based.Navoke.ChatGPT` | `navoke.chatgpt` |
-| `Based.Navoke.Hunyuan` | `navoke.hunyuan` |
-| `Based.Navoke.ModelRenderer` | `navoke.model-renderer` |
+| [Navoke.ChatGPT](https://github.com/BasedCodeDev/Navoke.ChatGPT) | `navoke.chatgpt` |
+| [Navoke.Hunyuan](https://github.com/BasedCodeDev/Navoke.Hunyuan) | `navoke.hunyuan` |
+| [Navoke.ModelRenderer](https://github.com/BasedCodeDev/Navoke.ModelRenderer) | `navoke.model-renderer` |
 
 Fresh Windows and Linux profiles start with no workflow plugins. Existing plugins stay installed. Open a project, choose **Plugins**, paste a public repository URL such as `https://github.com/owner/plugin` and choose **Review plugin**. Plugins run with Navoke's permissions. Review the repository, version, commit and declared capabilities carefully and install only code you trust. Cancelling leaves installed plugins unchanged.
 
@@ -283,7 +292,7 @@ If a run reaches `waiting_manual`, complete the requested browser action in the 
 
 ### Agent Skill
 
-The Windows desktop app opens Agent Setup on first run. It can install or update the Navoke skill for Codex and Claude Code, create a self-contained `navoke` launcher, and add that launcher to the user `PATH`. Agent Setup remains available from the app toolbar, and the app shows a status banner when a selected integration is missing or outdated.
+The desktop app opens Agent Setup on first run. It can install or update the Navoke skill for Codex and Claude Code, create a self-contained `navoke` launcher, and add that launcher to the user `PATH`. Agent Setup remains available from the app toolbar, and the app shows a status banner when a selected integration is missing or outdated.
 
 The repo also includes synchronized project skill copies at `.agents/skills/navoke` and `.claude/skills/navoke`. Use these for source development or manual installation.
 

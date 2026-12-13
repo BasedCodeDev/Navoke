@@ -481,14 +481,6 @@ h1 em {
   line-height: 1.68;
 }
 
-.hero-lede > span {
-  display: block;
-}
-
-.hero-lede__action {
-  white-space: nowrap;
-}
-
 .release-note {
   margin: 17px 0 0;
   color: var(--quiet);
@@ -3811,12 +3803,6 @@ pre {
 
   .footer-meta {
     align-items: flex-start;
-  }
-}
-
-@media (max-width: 360px) {
-  .hero-lede__action {
-    white-space: normal;
   }
 }
 
