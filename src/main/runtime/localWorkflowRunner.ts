@@ -292,6 +292,10 @@ export class LocalWorkflowRunner {
     await Promise.all(runningIds.map((runId) => this.waitUntilInactive(runId)));
   }
 
+  hasActiveWork(workflowIds: string[]): boolean {
+    return workflowIds.some((id) => (this.activeByWorkflow.get(id) ?? 0) > 0 || this.queue.some((run) => run.workflowId === id));
+  }
+
   stats(): { queued: number; running: number } {
     return { queued: this.queue.length, running: this.running.size };
   }

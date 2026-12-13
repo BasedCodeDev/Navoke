@@ -64,6 +64,30 @@ export class ApiServer {
       res.json({ rootDir: this.options.plugins.rootDir, plugins: this.options.plugins.listPlugins() });
     });
 
+    app.post("/api/plugins/github/preview", (req, res, next) => {
+      void this.options.plugins.previewGithub(req.body ?? {})
+        .then((preview) => res.json({ preview }))
+        .catch(next);
+    });
+
+    app.post("/api/plugins/github/install", (req, res, next) => {
+      void this.options.plugins.installGithub(String(req.body?.token ?? ""))
+        .then(async (result) => {
+          await this.options.reloadWorkflows();
+          res.status(201).json(result);
+        })
+        .catch(next);
+    });
+
+    app.post("/api/plugins/rollback", (req, res, next) => {
+      void this.options.plugins.rollback(String(req.body?.pluginId ?? ""))
+        .then(async (result) => {
+          await this.options.reloadWorkflows();
+          res.json(result);
+        })
+        .catch(next);
+    });
+
     app.post("/api/plugins/install", (req, res, next) => {
       void this.options.plugins
         .installFromPath(String(req.body?.path ?? ""))

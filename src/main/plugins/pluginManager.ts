@@ -1,3 +1,8 @@
+import { randomUUID } from "node:crypto";
+import {
+  discardDirectory, readRevisions, revisionDir, saveRevisions, snapshotDigest,
+  type GithubSource, type Revision, type RevisionState
+} from "./pluginRevisions";
 import fs from "node:fs";
 import path from "node:path";
 import type { WorkflowDefinition, WorkflowRegistration } from "../runtime/types";
@@ -18,29 +23,40 @@ interface LoadedPluginVersion {
 
 interface PluginManagerOptions {
   disabled?: boolean;
-  bundledPluginRoot?: string;
+  githubSource?: GithubSource;
+  isBusy?: (workflowIds: string[]) => boolean;
 }
 
-interface BundledPluginSeedState {
-  version: 1;
-  seeded: string[];
+interface PendingReview {
+  manifest: PluginManifest;
+  url: string;
+  commit: string;
+  directory: string;
+  existing?: InstalledPluginRecord;
+  expires: number;
+  timer: NodeJS.Timeout;
+  digest: string;
 }
 
 type WorkflowFactory = (sdk: WorkflowSdk) => WorkflowDefinition[] | Promise<WorkflowDefinition[]>;
 
-const BUNDLED_PLUGIN_SEED_STATE_FILE = ".bundled-seed-state.json";
-
 export class PluginManager {
-  private readonly disabled: boolean;
   private readonly pluginRoot: string;
-  private readonly bundledPluginRoot?: string;
+  private readonly reviewRoot: string;
+  private readonly previews = new Map<string, PendingReview>();
+  private changing = false;
+  private downloading = 0;
   private installedPlugins: InstalledPluginRecord[] = [];
   private workflowRegistrations: WorkflowRegistration[] = [];
 
-  constructor(userDataDir: string, options: PluginManagerOptions = {}) {
-    this.disabled = options.disabled ?? false;
+  constructor(userDataDir: string, private readonly options: PluginManagerOptions = {}) {
     this.pluginRoot = path.join(userDataDir, "plugins");
-    this.bundledPluginRoot = options.bundledPluginRoot ? path.resolve(options.bundledPluginRoot) : undefined;
+    this.reviewRoot = path.join(userDataDir, "plugin-previews");
+    if (!options.disabled) {
+      for (const name of safeReadDirNames(this.reviewRoot)) {
+        if (name.startsWith("preview-")) discardDirectory(path.join(this.reviewRoot, name));
+      }
+    }
   }
 
   get rootDir(): string {
@@ -56,13 +72,22 @@ export class PluginManager {
   }
 
   async reload(): Promise<void> {
-    if (this.disabled) return;
+    if (this.options.disabled) return;
     fs.mkdirSync(this.pluginRoot, { recursive: true });
-    this.seedBundledPlugins();
     const sdk = createWorkflowSdk();
     const loaded: LoadedPluginVersion[] = [];
-    for (const manifestPath of this.findPluginManifestPaths()) {
-      loaded.push(await this.loadPluginVersion(manifestPath, sdk));
+    for (const { manifestPath, state, id } of this.findPluginManifestPaths()) {
+      const plugin = await this.loadPluginVersion(manifestPath, sdk);
+      // A damaged revision must remain addressable by its real ID for recovery.
+      if (state && (plugin.record.pluginId !== id || plugin.record.version !== state.active.version)) {
+        plugin.workflows = [];
+        Object.assign(plugin.record, {
+          pluginId: id, version: state.active.version, status: "failed",
+          error: plugin.record.error || "Plugin identity changed."
+        });
+      }
+      this.decorate(plugin.record, state);
+      loaded.push(plugin);
     }
 
     const deduplicated = failDuplicateWorkflowIds(loaded);
@@ -72,92 +97,216 @@ export class PluginManager {
     this.workflowRegistrations = deduplicated.flatMap((plugin) => plugin.workflows);
   }
 
-  async installFromPath(sourcePath: string): Promise<PluginInstallResult> {
-    if (this.disabled) throw new Error("Workflow plugins are disabled for this launch.");
-    const sourceDir = path.resolve(sourcePath);
-    const manifest = readPluginManifest(path.join(sourceDir, PLUGIN_MANIFEST_FILE));
-    const targetDir = this.resolvePluginVersionDir(manifest.id, manifest.version);
-    if (fs.existsSync(targetDir)) {
-      throw new Error(`Plugin ${manifest.id}@${manifest.version} is already installed.`);
+  async previewGithub(request: { url?: unknown; pluginId?: unknown }) {
+    this.ensureEnabled();
+    const source = this.options.githubSource;
+    if (!source) throw new Error("GitHub installs are unavailable.");
+    const updating = request.pluginId !== undefined;
+    if (updating && request.url !== undefined) throw new Error("Specify either a repository or an installed plugin.");
+    const current = updating ? this.installedPlugins.find((entry) => entry.pluginId === request.pluginId) : undefined;
+    const url = updating ? current?.github?.url : request.url;
+    if (typeof url !== "string" || !url) throw new Error("A GitHub plugin repository is required.");
+    if (this.previews.size + this.downloading >= 8) {
+      const oldest = this.previews.entries().next().value;
+      if (!oldest) throw new Error("Too many plugin downloads. Please retry later.");
+      this.previews.delete(oldest[0]);
+      clearTimeout(oldest[1].timer);
+      discardDirectory(oldest[1].directory);
     }
 
-    fs.mkdirSync(path.dirname(targetDir), { recursive: true });
-    fs.cpSync(sourceDir, targetDir, { recursive: true });
-    await this.reload();
-    const plugin = this.installedPlugins.find((record) => record.pluginId === manifest.id && record.version === manifest.version);
-    if (!plugin) throw new Error(`Installed plugin ${manifest.id}@${manifest.version} could not be loaded.`);
+    // Staging is outside the plugin search path. Restarting or cancelling never
+    // makes an unapproved plugin discoverable.
+    fs.mkdirSync(this.reviewRoot, { recursive: true });
+    const directory = fs.mkdtempSync(path.join(this.reviewRoot, "preview-"));
+    this.downloading++;
+    let keep = false;
+    try {
+      const result = await source.downloadGithubPlugin(url, directory);
+      const { manifest } = result;
+      if (current && (manifest.id !== current.pluginId || result.url !== url)) {
+        throw new Error("The repository no longer supplies the requested plugin.");
+      }
+      const existing = this.lookup(manifest.id);
+      if (current && existing !== current) throw new Error("The installed plugin changed. Please check again.");
+      if (existing?.github?.url.toLowerCase() === result.url.toLowerCase() &&
+          !source.isNewerVersion(manifest.version, existing.version)) return null;
+
+      const token = randomUUID();
+      const digest = snapshotDigest(directory);
+      const expires = Date.now() + 10 * 60 * 1000;
+      const timer = setTimeout(() => {
+        this.previews.delete(token);
+        discardDirectory(directory);
+      }, expires - Date.now()).unref();
+      this.previews.set(token, { ...result, directory, existing, timer, expires, digest });
+      keep = true;
+      return {
+        token, ...result,
+        existing: existing && { version: existing.version, url: existing.github?.url }
+      };
+    } finally {
+      this.downloading--;
+      if (!keep) discardDirectory(directory);
+    }
+  }
+
+  async installGithub(token: string): Promise<PluginInstallResult> {
+    return this.change(async () => {
+      const preview = this.previews.get(token);
+      if (!preview) throw new Error("Invalid or expired review. Please review the plugin again.");
+      this.previews.delete(token);
+      clearTimeout(preview.timer);
+      const { manifest, directory, url, commit, existing } = preview;
+      const root = path.join(this.pluginRoot, manifest.id);
+      const revision: Revision = { version: manifest.version, github: { url, commit, directory: randomUUID() } };
+      const target = revisionDir(root, revision);
+      let moved = false;
+      try {
+        if (preview.expires <= Date.now() || this.lookup(manifest.id) !== existing || snapshotDigest(directory) !== preview.digest) {
+          throw new Error("Review expired or plugin changed. Please review the plugin again.");
+        }
+        this.assertIdle(existing);
+        const previous = readRevisions(root)?.active ?? (existing && { version: existing.version });
+        fs.mkdirSync(path.dirname(target), { recursive: true });
+        fs.renameSync(directory, target);
+        moved = true;
+        return await this.activate(manifest.id, { active: revision, previous }, existing);
+      } catch (error) {
+        if (moved) discardDirectory(target);
+        throw error;
+      } finally {
+        if (!moved) discardDirectory(directory);
+      }
+    });
+  }
+
+  async rollback(pluginId: string): Promise<PluginInstallResult> {
+    return this.change(async () => {
+      const existing = this.lookup(pluginId);
+      if (!existing) throw new Error("Plugin is not installed.");
+      const state = readRevisions(path.join(this.pluginRoot, pluginId));
+      if (!state?.previous) throw new Error("No previous version available.");
+      this.assertIdle(existing);
+      return this.activate(pluginId, { active: state.previous, previous: state.active }, existing);
+    });
+  }
+
+  private async activate(id: string, state: RevisionState, existing?: InstalledPluginRecord): Promise<PluginInstallResult> {
+    const root = path.join(this.pluginRoot, id);
+    const old = readRevisions(root);
+    const candidate = await this.loadPluginVersion(path.join(revisionDir(root, state.active), PLUGIN_MANIFEST_FILE), createWorkflowSdk());
+    const plugin = candidate.record;
+    if (plugin.status !== "loaded") throw new Error(plugin.error ?? "Plugin could not be loaded.");
+    if (plugin.pluginId !== id || plugin.version !== state.active.version) throw new Error("Plugin identity changed.");
+    const others = this.workflowRegistrations.filter((entry) => entry.plugin.id !== id);
+    const duplicate = others.find((entry) => plugin.workflows.includes(entry.definition.manifest.id));
+    if (duplicate) throw new Error(`Duplicate workflow id: ${duplicate.definition.manifest.id}`);
+    // Async factories can yield while another run starts. Check again before
+    // the synchronous commit point. The old registry stays live until then.
+    this.assertIdle(existing);
+    this.decorate(plugin, state);
+    saveRevisions(root, state);
+    this.installedPlugins = [...this.installedPlugins.filter((item) => item !== existing), plugin];
+    this.workflowRegistrations = [...others, ...candidate.workflows];
+    if (old?.previous && revisionDir(root, old.previous) !== plugin.installPath) {
+      discardDirectory(revisionDir(root, old.previous));
+    }
     return { plugin };
   }
 
-  async uninstall(pluginId: string, version?: string): Promise<void> {
-    if (this.disabled) throw new Error("Workflow plugins are disabled for this launch.");
-    const id = pluginId.trim();
-    if (!id) throw new Error("Plugin id is required.");
+  private decorate(plugin: InstalledPluginRecord, state?: RevisionState): void {
+    if (!state) return;
+    const github = state.active.github;
+    if (github) plugin.github = { url: github.url, commit: github.commit };
+    plugin.previousVersion = state.previous?.version;
+  }
 
-    if (version?.trim()) {
-      const targetDir = this.resolvePluginVersionDir(id, version.trim());
-      assertPathInside(this.pluginRoot, targetDir);
-      if (!fs.existsSync(targetDir)) throw new Error(`Plugin ${id}@${version.trim()} is not installed.`);
-      fs.rmSync(targetDir, { recursive: true, force: true });
+  private lookup(id: string): InstalledPluginRecord | undefined {
+    const matches = this.installedPlugins.filter((plugin) => plugin.pluginId.toLowerCase() === id.toLowerCase());
+    if (matches.length > 1 || (matches.length && matches[0].pluginId !== id)) {
+      throw new Error("Conflicting installed plugin IDs or versions. Resolve the conflict before replacing.");
+    }
+    return matches[0];
+  }
+
+  private assertIdle(plugin?: InstalledPluginRecord): void {
+    if (plugin && this.options.isBusy?.(plugin.workflows)) {
+      throw new Error("Plugin has queued, running or paused work. Retry after the runs finish.");
+    }
+  }
+
+  private ensureEnabled(): void {
+    if (this.options.disabled) throw new Error("Workflow plugins are disabled for this launch.");
+  }
+
+  private async change<T>(operation: () => Promise<T>): Promise<T> {
+    this.ensureEnabled();
+    if (this.changing) throw new Error("Another plugin change is in progress. Please retry.");
+    this.changing = true;
+    try {
+      return await operation();
+    } finally {
+      this.changing = false;
+    }
+  }
+
+  async installFromPath(sourcePath: string): Promise<PluginInstallResult> {
+    return this.change(async () => {
+      const sourceDir = path.resolve(sourcePath);
+      const manifest = readPluginManifest(path.join(sourceDir, PLUGIN_MANIFEST_FILE));
+      const targetDir = path.join(this.pluginRoot, manifest.id, manifest.version);
+      if (fs.existsSync(targetDir) || readRevisions(path.dirname(targetDir))) {
+        throw new Error(`Plugin ${manifest.id}@${manifest.version} is already installed.`);
+      }
+
+      fs.mkdirSync(path.dirname(targetDir), { recursive: true });
+      fs.cpSync(sourceDir, targetDir, { recursive: true });
       await this.reload();
-      return;
-    }
-
-    const pluginDir = path.resolve(this.pluginRoot, id);
-    assertPathInside(this.pluginRoot, pluginDir);
-    if (!fs.existsSync(pluginDir)) throw new Error(`Plugin ${id} is not installed.`);
-    fs.rmSync(pluginDir, { recursive: true, force: true });
-    await this.reload();
+      const plugin = this.installedPlugins.find((record) => record.pluginId === manifest.id && record.version === manifest.version);
+      if (!plugin) throw new Error(`Installed plugin ${manifest.id}@${manifest.version} could not be loaded.`);
+      return { plugin };
+    });
   }
 
-  private resolvePluginVersionDir(pluginId: string, version: string): string {
-    const resolved = path.resolve(this.pluginRoot, pluginId, version);
-    assertPathInside(this.pluginRoot, resolved);
-    return resolved;
-  }
-
-  private seedBundledPlugins(): void {
-    if (!this.bundledPluginRoot || !fs.existsSync(this.bundledPluginRoot)) return;
-
-    const statePath = path.join(this.pluginRoot, BUNDLED_PLUGIN_SEED_STATE_FILE);
-    const state = readBundledPluginSeedState(statePath);
-    const seeded = new Set(state.seeded);
-    let changed = false;
-
-    for (const pluginDirName of safeReadDirNames(this.bundledPluginRoot)) {
-      const sourceDir = path.join(this.bundledPluginRoot, pluginDirName);
-      const manifestPath = path.join(sourceDir, PLUGIN_MANIFEST_FILE);
-      if (!fs.existsSync(manifestPath)) continue;
-
-      const manifest = readPluginManifest(manifestPath);
-      const pluginKey = `${manifest.id}@${manifest.version}`;
-      if (seeded.has(pluginKey)) continue;
-
-      const targetDir = this.resolvePluginVersionDir(manifest.id, manifest.version);
-      if (!fs.existsSync(targetDir)) {
-        fs.mkdirSync(path.dirname(targetDir), { recursive: true });
-        fs.cpSync(sourceDir, targetDir, { recursive: true });
+  async uninstall(pluginId: string, version?: string): Promise<void> {
+    return this.change(async () => {
+      const matches = this.installedPlugins.filter((plugin) =>
+        plugin.pluginId === pluginId.trim() && (!version?.trim() || plugin.version === version.trim()));
+      if (!matches.length) throw new Error("Plugin is not installed.");
+      for (const plugin of matches) this.assertIdle(plugin);
+      for (const plugin of matches) {
+        const root = path.join(this.pluginRoot, plugin.pluginId);
+        const target = readRevisions(root) || !version?.trim() ? root : plugin.installPath;
+        assertPathInside(this.pluginRoot, target);
+        fs.rmSync(target, { recursive: true, force: true });
       }
-      seeded.add(pluginKey);
-      changed = true;
-    }
-
-    if (changed) {
-      writeBundledPluginSeedState(statePath, { version: 1, seeded: [...seeded].sort() });
-    }
+      await this.reload();
+    });
   }
 
-  private findPluginManifestPaths(): string[] {
-    if (!fs.existsSync(this.pluginRoot)) return [];
-    const manifestPaths: string[] = [];
-    for (const pluginDirName of safeReadDirNames(this.pluginRoot)) {
+  private findPluginManifestPaths(): Array<{ id: string; manifestPath: string; state?: RevisionState }> {
+    const paths: Array<{ id: string; manifestPath: string; state?: RevisionState }> = [];
+    for (const pluginDirName of safeReadDirNames(this.pluginRoot).sort()) {
       const pluginDir = path.join(this.pluginRoot, pluginDirName);
-      for (const versionDirName of safeReadDirNames(pluginDir)) {
+      let state: RevisionState | undefined;
+      try {
+        state = readRevisions(pluginDir);
+      } catch (error) {
+        // A corrupt pointer must not activate older code or block unrelated plugins.
+        console.warn("Could not read plugin revision state", pluginDir, error);
+        continue;
+      }
+      if (state) {
+        paths.push({ id: pluginDirName, manifestPath: path.join(revisionDir(pluginDir, state.active), PLUGIN_MANIFEST_FILE), state });
+        continue;
+      }
+      for (const versionDirName of safeReadDirNames(pluginDir).sort()) {
+        if (versionDirName === ".revisions") continue;
         const manifestPath = path.join(pluginDir, versionDirName, PLUGIN_MANIFEST_FILE);
-        if (fs.existsSync(manifestPath)) manifestPaths.push(manifestPath);
+        if (fs.existsSync(manifestPath)) paths.push({ id: pluginDirName, manifestPath });
       }
     }
-    return manifestPaths.sort();
+    return paths;
   }
 
   private async loadPluginVersion(manifestPath: string, sdk: WorkflowSdk): Promise<LoadedPluginVersion> {
@@ -221,24 +370,6 @@ export class PluginManager {
       };
     }
   }
-}
-
-function readBundledPluginSeedState(statePath: string): BundledPluginSeedState {
-  try {
-    const value = JSON.parse(fs.readFileSync(statePath, "utf8")) as Partial<BundledPluginSeedState>;
-    return {
-      version: 1,
-      seeded: Array.isArray(value.seeded) ? value.seeded.filter((item): item is string => typeof item === "string") : []
-    };
-  } catch {
-    return { version: 1, seeded: [] };
-  }
-}
-
-function writeBundledPluginSeedState(statePath: string, state: BundledPluginSeedState): void {
-  const temporaryPath = `${statePath}.${process.pid}.tmp`;
-  fs.writeFileSync(temporaryPath, `${JSON.stringify(state, null, 2)}\n`, "utf8");
-  fs.renameSync(temporaryPath, statePath);
 }
 
 function readPluginManifest(manifestPath: string): PluginManifest {

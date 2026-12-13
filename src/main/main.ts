@@ -74,7 +74,7 @@ async function bootstrap(): Promise<void> {
   agentSetupManager = createAgentSetupManager();
   pluginManager = new PluginManager(userDataDir, {
     disabled: process.argv.includes("--no-workflow-plugins"),
-    bundledPluginRoot: resolveBundledResourceDir("plugins")
+    isBusy: (ids) => runtime?.runner.hasActiveWork(ids) ?? false
   });
   await pluginManager.reload();
   replaceWorkflowRegistry(createWorkflowRegistry(pluginManager));
@@ -160,9 +160,7 @@ async function openProject(projectDir: string): Promise<AppConfig> {
 }
 
 async function reloadWorkflows(): Promise<void> {
-  const plugins = getPluginManager();
-  await plugins.reload();
-  replaceWorkflowRegistry(createWorkflowRegistry(plugins));
+  replaceWorkflowRegistry(createWorkflowRegistry(getPluginManager()));
 }
 
 function replaceWorkflowRegistry(next: WorkflowRegistry): void {
