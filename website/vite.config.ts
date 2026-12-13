@@ -9,6 +9,12 @@ export default defineConfig({
   base: "./",
   build: {
     outDir: path.resolve(websiteDir, "../dist/website"),
-    emptyOutDir: true
+    emptyOutDir: true,
+    rollupOptions: {
+      input: {
+        home: path.join(websiteDir, "index.html"),
+        plugins: path.join(websiteDir, "plugins/index.html")
+      }
+    }
   }
 });

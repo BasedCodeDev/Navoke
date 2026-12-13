@@ -2906,11 +2906,11 @@ pre {
 
 @media (max-width: 1080px) {
   .site-nav {
-    display: none;
+    justify-content: start;
   }
 
-  .site-header {
-    grid-template-columns: auto 1fr;
+  .site-nav a:not(.plugins-link) {
+    display: none;
   }
 
   .header-actions {
@@ -3832,5 +3832,149 @@ pre {
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* Plugin directory */
+.site-nav [aria-current="page"] {
+  color: #dc9dea;
+}
+
+.directory {
+  width: min(var(--page-width), 100% - 48px);
+  margin: auto;
+}
+
+.directory > header {
+  margin: clamp(46px, 6vw, 86px) 0 40px;
+}
+
+.directory .eyebrow {
+  margin-bottom: 18px;
+}
+
+.directory h1 {
+  max-width: none;
+  font-size: clamp(2.2rem, 6vw, 4.6rem);
+  line-height: 1.1;
+}
+
+.directory h1 em {
+  display: inline;
+}
+
+.directory p:not(.eyebrow),
+.install-guide li {
+  color: var(--muted);
+  font-size: 0.86rem;
+  line-height: 1.75;
+}
+
+.plugin-grid {
+  display: grid;
+  gap: 20px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.plugin-card {
+  display: flex;
+  flex-direction: column;
+  padding: clamp(20px, 2.2vw, 32px);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: radial-gradient(ellipse at top left, #38204266, transparent 72%), var(--surface);
+}
+
+.plugin-meta,
+.plugin-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.plugin-meta {
+  margin-bottom: 26px;
+  color: #da9ce5;
+  font-size: 0.7rem;
+}
+
+.plugin-meta :is(img, svg) {
+  width: 44px;
+  height: 44px;
+  object-fit: contain;
+}
+
+.plugin-meta .blossom {
+  transform: scale(1.7);
+  filter: invert(1);
+}
+
+.directory h2 {
+  margin-bottom: 12px;
+  font-size: 1.45rem;
+  letter-spacing: -0.055em;
+}
+
+.plugin-card small {
+  margin: auto 0 20px;
+  padding-top: 12px;
+  color: #c6afcf;
+  font-size: 0.71rem;
+}
+
+.plugin-actions {
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+
+.plugin-actions button {
+  min-width: 110px;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.plugin-actions [hidden] {
+  display: none;
+}
+
+.copy-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}
+
+.install-guide {
+  margin-top: 52px;
+  padding-bottom: 40px;
+  border-bottom: 1px solid var(--line);
+}
+
+.install-guide ol {
+  padding-left: 2em;
+}
+
+.install-guide li::marker {
+  color: #da9ce5;
+}
+
+.install-guide strong {
+  color: var(--ink);
+}
+
+@media (max-width: 880px) {
+  .directory {
+    width: min(580px, 100% - 32px);
+  }
+
+  .plugin-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 390px) {
+  .site-header .wordmark {
+    display: none;
   }
 }
