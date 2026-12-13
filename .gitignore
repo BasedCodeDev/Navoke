@@ -9,13 +9,6 @@ release/
 .playwright-browsers/
 .vite/
 *.tsbuildinfo
-!plugins/
-!plugins/*/
-!plugins/*/dist/
-plugins/*/dist/*
-!plugins/*/dist/index.js
-!plugins/navoke-hunyuan/dist/studioHelpers.js
-!plugins/navoke-hunyuan/dist/inspection.js
 
 # Test and coverage output
 coverage/

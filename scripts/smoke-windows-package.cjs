@@ -50,34 +50,30 @@ async function main() {
     assertEqual(await fetchJson(`${apiBaseUrl}/api/workflows`), [], "fresh workflows");
 
     // Exercise the packaged SDK with an explicitly installed local plugin.
-    const source = path.resolve(__dirname, "../plugins/navoke-model-renderer");
+    const source = path.resolve(__dirname, "../tests/e2e/fixtures/cli-visible-plugin");
     const { plugin } = await fetchJson(`${apiBaseUrl}/api/plugins/install`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ path: source })
     });
-    if (plugin.status !== "loaded") throw new Error(plugin.error || "Model renderer failed to load.");
+    if (plugin.status !== "loaded") throw new Error(plugin.error || "Smoke test plugin failed to load.");
     const workflows = await fetchJson(`${apiBaseUrl}/api/workflows`);
     const workflowIds = workflows.map((workflow) => workflow.manifest.id).sort();
     assertEqual(workflowIds, [...plugin.workflows].sort(), "workflows");
 
-    const boundsWorkflowId = workflowIds.find((workflowId) => workflowId.endsWith(".geometry-bounds"));
-    if (!boundsWorkflowId) throw new Error("The installed geometry-bounds workflow was not registered.");
-    const modelPath = path.join(tempRoot, "smoke-triangle.obj");
-    fs.writeFileSync(modelPath, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", "utf8");
-    const modelRun = await fetchJson(`${apiBaseUrl}/api/runs`, {
+    const run = await fetchJson(`${apiBaseUrl}/api/runs`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        workflowId: boundsWorkflowId,
-        name: "Packaged headless browser smoke",
-        input: { modelFile: modelPath },
+        workflowId: "navoke.test.cli-visible",
+        name: "Packaged plugin smoke",
+        input: { delayMs: 100 },
         origin: { source: "ui" }
       })
     });
-    const completedModelRun = await waitForRun(apiBaseUrl, modelRun.id, 60_000);
-    if (completedModelRun.run.status !== "completed") {
-      throw new Error(`Packaged geometry workflow failed: ${JSON.stringify(completedModelRun)}`);
+    const completed = await waitForRun(apiBaseUrl, run.id, 60_000);
+    if (completed.run.status !== "completed" || completed.run.pluginId !== plugin.pluginId) {
+      throw new Error(`Packaged plugin workflow failed: ${JSON.stringify(completed)}`);
     }
 
     const session = await fetchJson(`${apiBaseUrl}/api/lab/sessions`, {
@@ -93,7 +89,7 @@ async function main() {
     sessionId = undefined;
 
     process.stdout.write(
-      `${JSON.stringify({ executablePath, plugin: plugin.pluginId, workflows: workflowIds.length, headless: "ok", playwright: "ok" })}\n`
+      `${JSON.stringify({ executablePath, plugin: plugin.pluginId, workflows: workflowIds.length, pluginRun: "ok", playwright: "ok" })}\n`
     );
   } finally {
     terminateProcessTree(child);

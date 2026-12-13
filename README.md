@@ -46,7 +46,7 @@ mise exec node@22.23.5 -- npm start
 
 Choose an empty project folder. To check the running app, open **Agent Setup**, install the CLI launcher and follow any PATH instructions it displays. Open a fresh terminal and run `navoke status`. To check project reopening, close Navoke and repeat the launch command in the original terminal so it uses the same profile.
 
-For troubleshooting, `npm run start:core` starts Navoke with `--no-workflow-plugins`. This skips plugin builds, installation and loading while preserving installed plugins. For the automated check, run `mise exec node@22.23.5 -- npm run test:e2e:core` from a graphical session. It uses a fresh test profile and checks project reopening, API health and empty plugin and workflow lists.
+For troubleshooting, `npm run start:core` starts Navoke with `--no-workflow-plugins`. This disables plugin installation and loading while preserving installed plugins. For the automated check, run `mise exec node@22.23.5 -- npm run test:e2e:core` from a graphical session. It uses a fresh test profile and checks project reopening, API health and empty plugin and workflow lists.
 
 ## Windows installer
 
@@ -156,6 +156,14 @@ navoke plugins
 ```
 
 ### Install workflow plugins
+
+The workflow plugins live in separate repositories. Each repository root contains its own manifest, compiled entrypoint, source and tests.
+
+| Repository | Plugin ID |
+| --- | --- |
+| `Based.Navoke.ChatGPT` | `navoke.chatgpt` |
+| `Based.Navoke.Hunyuan` | `navoke.hunyuan` |
+| `Based.Navoke.ModelRenderer` | `navoke.model-renderer` |
 
 Fresh Windows and Linux profiles start with no workflow plugins. Existing plugins stay installed. Open a project, choose **Plugins**, paste a public repository URL such as `https://github.com/owner/plugin` and choose **Review plugin**. Plugins run with Navoke's permissions. Review the repository, version, commit and declared capabilities carefully and install only code you trust. Cancelling leaves installed plugins unchanged.
 
