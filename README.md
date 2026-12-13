@@ -24,7 +24,7 @@ npm run dev
 
 Project metadata is persisted locally in SQLite under `.navoke`, while each run keeps its own project-root folder and registered artifacts.
 
-### Run the core on Linux
+### Run on Linux
 
 On an x86_64 Linux desktop, start from a clean source checkout and install dependencies there. The verified Omarchy installation used Node 22.23.5 with npm 10.9.11. If your default is another version, prefix each Node or npm command with `mise exec node@22.23.5 --` as shown. If Node 22 and npm 10 are already on your PATH, omit that prefix.
 
@@ -37,20 +37,20 @@ mise exec node@22.23.5 -- npm ci
 
 The Electron check should print `v41.5.0` for the current lockfile. On the test desktop, `npm ci` with Node 26.13.1 and npm 11.20.0 exited successfully but left the Electron executable missing.
 
-Launch the app from the same checkout with a dedicated profile. This command builds the main process, preload, CLI and renderer and skips workflow plugin builds, installation and loading.
+Launch the app from the same checkout with a dedicated profile.
 
 ```bash
-export NAVOKE_USER_DATA_DIR="$PWD/tmp/navoke-core-profile"
-mise exec node@22.23.5 -- npm run start:core
+export NAVOKE_USER_DATA_DIR="$PWD/tmp/navoke-profile"
+mise exec node@22.23.5 -- npm start
 ```
 
 Choose an empty project folder. To check the running app, open **Agent Setup**, install the CLI launcher and follow any PATH instructions it displays. Open a fresh terminal and run `navoke status`. To check project reopening, close Navoke and repeat the launch command in the original terminal so it uses the same profile.
 
-For the automated check, run `mise exec node@22.23.5 -- npm run test:e2e:core` from a graphical session. It uses a fresh test profile and checks project reopening, API health and empty plugin and workflow lists.
+For troubleshooting, `npm run start:core` starts Navoke with `--no-workflow-plugins`. This skips plugin builds, installation and loading while preserving installed plugins. For the automated check, run `mise exec node@22.23.5 -- npm run test:e2e:core` from a graphical session. It uses a fresh test profile and checks project reopening, API health and empty plugin and workflow lists.
 
 ## Windows installer
 
-Download the latest Windows installer from the GitHub Releases page. The current prerelease is unsigned, so Windows SmartScreen may ask you to confirm that you want to run it. The installer includes the official Navoke workflow plugins and the Chromium runtime used by Playwright workflows.
+Download the latest Windows installer from the GitHub Releases page. The current prerelease is unsigned, so Windows SmartScreen may ask you to confirm that you want to run it. The installer includes the Chromium runtime used by Playwright workflows. Install workflow plugins separately.
 
 After opening a project, Navoke offers **Browser Extension Setup** on first run. You can reopen it from **Plugins → Browser extension**. In the intended Chrome profile, open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select the bundled folder shown by Navoke.
 
@@ -155,7 +155,25 @@ navoke --project <project-dir> delete <runId>
 navoke plugins
 ```
 
-Install a plugin from an absolute path:
+### Install workflow plugins
+
+Fresh Windows and Linux profiles start with no workflow plugins. Existing plugins stay installed. Open a project, choose **Plugins**, paste a public repository URL such as `https://github.com/owner/plugin` and choose **Review plugin**. Plugins run with Navoke's permissions. Review the repository, version, commit and declared capabilities carefully and install only code you trust. Cancelling leaves installed plugins unchanged.
+
+Navoke installs the reviewed snapshot of `main` for the current user across projects. Workflows become available immediately. If the plugin ID matches a local or previously bundled plugin, confirm replacement after checking both sources and versions.
+
+- Use **Check for updates** to review a higher semantic version from the original repository. A change on `main` with the same version is skipped. The author must bump the version in `plugin.json` to offer the change to existing users.
+- Use **Roll back** to switch to the previous copy. Wait for queued, running and paused work to finish before changing a plugin.
+- To publish a plugin, commit one `plugin.json` at the root of `main`, the compiled JavaScript entrypoint at the relative path it declares, and all required dependencies and runtime assets. Navoke does not build source, run package installation or require a GitHub release.
+
+In an interactive terminal, review and confirm once with the same command.
+
+```text
+navoke --project <project-dir> plugin-install https://github.com/owner/plugin
+```
+
+Without an interactive terminal the command prints a JSON preview with `approval_required` to stderr and exits unsuccessfully. Complete the installation in **Plugins** or an interactive terminal.
+
+Local directories remain supported. Use an absolute path.
 
 #### Linux
 

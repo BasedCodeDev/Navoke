@@ -1,4 +1,5 @@
 import { isRealPathWithin } from "../runtime/projectFilePaths";
+import { randomUUID } from "node:crypto";
 import http, { type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import fs from "node:fs";
@@ -34,6 +35,7 @@ interface ApiServerOptions {
 }
 
 export class ApiServer {
+  readonly pluginMutationKey = randomUUID();
   private server: Server | null = null;
   private portValue = 0;
 
@@ -42,6 +44,16 @@ export class ApiServer {
   async start(preferredPort = 39201): Promise<number> {
     const app = express();
     app.use(cors({ origin: true }));
+    // Only the desktop renderer gets this key over IPC. Native CLI requests
+    // have no Origin. Electron's file page and opaque web origins both send "null".
+    app.use("/api/plugins", (req, res, next) => {
+      if (req.method !== "GET" && req.headers.origin !== undefined &&
+          req.get("X-Navoke-Plugin-Key") !== this.pluginMutationKey) {
+        res.status(403).json({ error: "Use the Navoke Plugins tab to manage plugins." });
+        return;
+      }
+      next();
+    });
     app.use(express.json({ limit: "100mb" }));
 
     app.get("/api/health", (_req, res) => {

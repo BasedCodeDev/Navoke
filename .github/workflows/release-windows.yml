@@ -72,9 +72,6 @@ jobs:
           $requiredPaths = @(
             $executable,
             (Join-Path $installDir 'resources\extension\manifest.json'),
-            (Join-Path $installDir 'resources\plugins\navoke-chatgpt\plugin.json'),
-            (Join-Path $installDir 'resources\plugins\navoke-hunyuan\plugin.json'),
-            (Join-Path $installDir 'resources\plugins\navoke-model-renderer\plugin.json'),
             (Join-Path $installDir 'resources\playwright-browsers')
           )
           foreach ($requiredPath in $requiredPaths) {
