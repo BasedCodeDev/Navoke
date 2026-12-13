@@ -11,14 +11,8 @@ async function main() {
     throw new Error(`Packaged Navoke executable not found: ${executablePath || "<missing>"}`);
   }
   assertManagedBrowserSdk(executablePath);
-  const bundledManifests = readBundledPluginManifests(executablePath);
-  if (bundledManifests.length !== 3) {
-    throw new Error(`Expected 3 bundled plugin manifests, found ${bundledManifests.length}.`);
-  }
-  const expectedPlugins = bundledManifests.map((manifest) => `${manifest.id}@${manifest.version}`).sort();
-  const expectedWorkflows = bundledManifests.flatMap((manifest) => manifest.workflows).sort();
-  if (expectedWorkflows.length !== 8) {
-    throw new Error(`Expected 8 bundled workflows, found ${expectedWorkflows.length}.`);
+  if (fs.existsSync(path.join(path.dirname(executablePath), "resources", "plugins"))) {
+    throw new Error("The installer should not bundle workflow plugins.");
   }
 
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "navoke-package-smoke-"));
@@ -52,33 +46,34 @@ async function main() {
     if (health.ok !== true) throw new Error(`Unexpected health response: ${JSON.stringify(health)}`);
 
     const pluginResult = await fetchJson(`${apiBaseUrl}/api/plugins`);
-    const pluginKeys = pluginResult.plugins
-      .filter((plugin) => plugin.status === "loaded")
-      .map((plugin) => `${plugin.pluginId}@${plugin.version}`)
-      .sort();
-    assertEqual(pluginKeys, expectedPlugins, "loaded plugins");
+    assertEqual(pluginResult.plugins, [], "fresh plugins");
+    assertEqual(await fetchJson(`${apiBaseUrl}/api/workflows`), [], "fresh workflows");
 
+    // Exercise the packaged SDK with an explicitly installed local plugin.
+    const source = path.resolve(__dirname, "../tests/e2e/fixtures/cli-visible-plugin");
+    const { plugin } = await fetchJson(`${apiBaseUrl}/api/plugins/install`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ path: source })
+    });
+    if (plugin.status !== "loaded") throw new Error(plugin.error || "Smoke test plugin failed to load.");
     const workflows = await fetchJson(`${apiBaseUrl}/api/workflows`);
     const workflowIds = workflows.map((workflow) => workflow.manifest.id).sort();
-    assertEqual(workflowIds, expectedWorkflows, "workflows");
+    assertEqual(workflowIds, [...plugin.workflows].sort(), "workflows");
 
-    const boundsWorkflowId = workflowIds.find((workflowId) => workflowId.endsWith(".geometry-bounds"));
-    if (!boundsWorkflowId) throw new Error("The bundled geometry-bounds workflow was not registered.");
-    const modelPath = path.join(tempRoot, "smoke-triangle.obj");
-    fs.writeFileSync(modelPath, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n", "utf8");
-    const modelRun = await fetchJson(`${apiBaseUrl}/api/runs`, {
+    const run = await fetchJson(`${apiBaseUrl}/api/runs`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        workflowId: boundsWorkflowId,
-        name: "Packaged headless browser smoke",
-        input: { modelFile: modelPath },
+        workflowId: "navoke.test.cli-visible",
+        name: "Packaged plugin smoke",
+        input: { delayMs: 100 },
         origin: { source: "ui" }
       })
     });
-    const completedModelRun = await waitForRun(apiBaseUrl, modelRun.id, 60_000);
-    if (completedModelRun.run.status !== "completed") {
-      throw new Error(`Packaged geometry workflow failed: ${JSON.stringify(completedModelRun)}`);
+    const completed = await waitForRun(apiBaseUrl, run.id, 60_000);
+    if (completed.run.status !== "completed" || completed.run.pluginId !== plugin.pluginId) {
+      throw new Error(`Packaged plugin workflow failed: ${JSON.stringify(completed)}`);
     }
 
     const session = await fetchJson(`${apiBaseUrl}/api/lab/sessions`, {
@@ -94,7 +89,7 @@ async function main() {
     sessionId = undefined;
 
     process.stdout.write(
-      `${JSON.stringify({ executablePath, plugins: pluginKeys.length, workflows: workflowIds.length, headless: "ok", playwright: "ok" })}\n`
+      `${JSON.stringify({ executablePath, plugin: plugin.pluginId, workflows: workflowIds.length, pluginRun: "ok", playwright: "ok" })}\n`
     );
   } finally {
     terminateProcessTree(child);
@@ -124,17 +119,6 @@ async function waitForRun(apiBaseUrl, runId, timeoutMs) {
     await wait(250);
   }
   throw new Error(`Timed out waiting for packaged workflow run ${runId}.`);
-}
-
-function readBundledPluginManifests(executablePath) {
-  const pluginRoot = path.join(path.dirname(executablePath), "resources", "plugins");
-  if (!fs.existsSync(pluginRoot)) throw new Error(`Bundled plugin directory not found: ${pluginRoot}`);
-  return fs
-    .readdirSync(pluginRoot, { withFileTypes: true })
-    .filter((entry) => entry.isDirectory())
-    .map((entry) => path.join(pluginRoot, entry.name, "plugin.json"))
-    .filter((manifestPath) => fs.existsSync(manifestPath))
-    .map((manifestPath) => JSON.parse(fs.readFileSync(manifestPath, "utf8")));
 }
 
 async function fetchJson(url, init) {

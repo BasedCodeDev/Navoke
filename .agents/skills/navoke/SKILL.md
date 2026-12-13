@@ -132,10 +132,10 @@ If `masterPrompt` is blank, omit `masterPromptSuffix` or set it to an empty stri
 
 ## Model Renderer Inputs
 
-Install the repo-local model renderer plugin when it is not already listed:
+If the Model Renderer plugin is missing, install it from a clean checkout of its standalone repository.
 
 ```powershell
-navoke --project <project-dir> plugin-install C:\Work\Based.WorkflowAutomation\plugins\navoke-model-renderer
+navoke --project <project-dir> plugin-install C:\Projects\Based.Navoke.ModelRenderer
 ```
 
 For `navoke.model-renderer.render-image`, use a single `modelFile` path to `.obj`, `.fbx`, or `.zip`. Prefer a Hunyuan-style ZIP for textured OBJ assets because the ZIP preserves OBJ, MTL, and texture sidecar names.

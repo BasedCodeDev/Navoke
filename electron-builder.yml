@@ -26,11 +26,6 @@ extraResources:
     to: extension
     filter:
       - "**/*"
-  - from: plugins
-    to: plugins
-    filter:
-      - "*/plugin.json"
-      - "*/dist/**/*"
   - from: node_modules/three
     to: packages/three
     filter:

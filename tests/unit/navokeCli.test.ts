@@ -177,7 +177,7 @@ describe("Navoke CLI", () => {
           agentName: "codex",
           cwd: repositoryCwd,
           pid: 123,
-          cliVersion: "0.1.0"
+          cliVersion: "0.2.0"
         }
       }
     });
@@ -214,7 +214,7 @@ describe("Navoke CLI", () => {
           agentName: "codex",
           cwd: repositoryCwd,
           pid: 123,
-          cliVersion: "0.1.0"
+          cliVersion: "0.2.0"
         }
       }
     });

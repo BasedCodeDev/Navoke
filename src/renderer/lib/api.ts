@@ -1,3 +1,5 @@
+import type { GithubPluginPreview } from "../../cli/githubPlugin";
+
 export interface WorkflowManifest {
   id: string;
   title: string;
@@ -95,6 +97,8 @@ export interface WorkflowSummary {
 }
 
 export interface InstalledPluginRecord {
+  github?: { url: string; commit: string };
+  previousVersion?: string;
   pluginId: string;
   name: string;
   version: string;
@@ -425,6 +429,9 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: {
       "Content-Type": "application/json",
+      ...(path.startsWith("/api/plugins/") && init?.method && init.method !== "GET" && config.pluginMutationKey
+        ? { "X-Navoke-Plugin-Key": config.pluginMutationKey }
+        : {}),
       ...(init?.headers ?? {})
     }
   });
@@ -445,6 +452,20 @@ export async function listPlugins(): Promise<PluginListResult> {
 
 export async function installPlugin(path: string): Promise<{ plugin: InstalledPluginRecord }> {
   return apiFetch("/api/plugins/install", { method: "POST", body: JSON.stringify({ path }) });
+}
+
+export async function previewGithubPlugin(
+  source: { url: string } | { pluginId: string }
+): Promise<{ preview: GithubPluginPreview | null }> {
+  return apiFetch("/api/plugins/github/preview", { method: "POST", body: JSON.stringify(source) });
+}
+
+export async function installGithubPlugin(token: string): Promise<{ plugin: InstalledPluginRecord }> {
+  return apiFetch("/api/plugins/github/install", { method: "POST", body: JSON.stringify({ token }) });
+}
+
+export async function rollbackPlugin(pluginId: string): Promise<{ plugin: InstalledPluginRecord }> {
+  return apiFetch("/api/plugins/rollback", { method: "POST", body: JSON.stringify({ pluginId }) });
 }
 
 export async function uninstallPlugin(pluginId: string, version?: string): Promise<{ id: string; deleted: true }> {

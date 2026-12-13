@@ -1,3 +1,5 @@
+import { ApiServer } from "../../src/main/api/server";
+import { createWorkflowRegistry } from "../../src/main/workflows";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -80,16 +82,14 @@ describe("PluginManager", () => {
     expect(manager.listWorkflowRegistrations()).toHaveLength(0);
   });
 
-  it("skips bundled and installed plugins in disabled mode and preserves the profile", async () => {
+  it("skips installed plugins in disabled mode and preserves the profile", async () => {
     const userDataDir = tempDir("navoke-user-data-");
-    const bundledRoot = tempDir("navoke-bundled-plugins-");
     const installed = createPluginSource("vendor.installed", "0.1.0", "vendor.installed.workflow");
     const bundled = createPluginSource("vendor.official", "0.1.0", "vendor.official.workflow");
-    copyBundledPlugin(bundledRoot, bundled);
     const normal = new PluginManager(userDataDir);
     await normal.installFromPath(installed);
 
-    const disabled = new PluginManager(userDataDir, { disabled: true, bundledPluginRoot: bundledRoot });
+    const disabled = new PluginManager(userDataDir, { disabled: true });
     await disabled.reload();
     await expect(disabled.installFromPath(bundled)).rejects.toThrow(/plugins are disabled/);
     await expect(disabled.uninstall("vendor.installed")).rejects.toThrow(/plugins are disabled/);
@@ -102,46 +102,164 @@ describe("PluginManager", () => {
     expect(normal.listPlugins()[0].status).toBe("loaded");
   });
 
-  it("seeds each bundled plugin version once and preserves an uninstall", async () => {
-    const userDataDir = tempDir("navoke-user-data-");
-    const bundledRoot = tempDir("navoke-bundled-plugins-");
-    copyBundledPlugin(bundledRoot, createPluginSource("vendor.official", "0.1.0", "vendor.official.workflow"));
-
-    const manager = new PluginManager(userDataDir, { bundledPluginRoot: bundledRoot });
+  it("starts empty and preserves existing installs and uninstalls across restarts", async () => {
+    const dir = tempDir("navoke-user-data-");
+    const manager = new PluginManager(dir);
     await manager.reload();
-
-    expect(manager.listPlugins().map((plugin) => `${plugin.pluginId}@${plugin.version}`)).toEqual([
-      "vendor.official@0.1.0"
-    ]);
-    await manager.uninstall("vendor.official", "0.1.0");
-    expect(manager.listPlugins()).toHaveLength(0);
-
-    const restartedManager = new PluginManager(userDataDir, { bundledPluginRoot: bundledRoot });
-    await restartedManager.reload();
-    expect(restartedManager.listPlugins()).toHaveLength(0);
+    expect(manager.listPlugins()).toEqual([]);
+    await manager.installFromPath(createPluginSource(id, "1.0.0", workflow));
+    const restart = new PluginManager(dir);
+    await restart.reload();
+    expect(restart.listPlugins()[0].pluginId).toBe(id);
+    await restart.uninstall(id);
+    await manager.reload();
+    expect(manager.listPlugins()).toEqual([]);
   });
 
-  it("seeds a new bundled plugin version after an older version was uninstalled", async () => {
-    const userDataDir = tempDir("navoke-user-data-");
-    const bundledRoot = tempDir("navoke-bundled-plugins-");
-    copyBundledPlugin(bundledRoot, createPluginSource("vendor.official", "0.1.0", "vendor.official.workflow"));
+  it("previews without execution, pins approval to one snapshot and persists a reversible replacement", async () => {
+    const { manager, remote, restart } = setup();
+    await manager.installFromPath(createPluginSource(id, remote.version, workflow));
+    const preview = await manager.previewGithub({ url });
+    expect(preview?.existing).toEqual({ version: "1.0.0" });
+    expect(fs.existsSync(remote.executionMarker)).toBe(false);
+    expect(manager.listPlugins()[0].github).toBeUndefined();
+    remote.version = "1.0.1";
+    remote.commit = "b".repeat(40);
+    const { plugin } = await manager.installGithub(preview!.token);
+    expect(plugin).toMatchObject({ version: "1.0.0", github: { url, commit: "a".repeat(40) }, previousVersion: "1.0.0" });
+    expect(fs.existsSync(remote.executionMarker)).toBe(true);
+    await expect(manager.installGithub(preview!.token)).rejects.toThrow(/expired/);
+    const next = await restart();
+    expect(next.listPlugins()[0].github).toEqual(plugin.github);
+    expect(next.listWorkflowRegistrations()).toHaveLength(1);
+    await next.rollback(id);
+    expect((await restart()).listPlugins()[0].github).toBeUndefined();
+    await next.rollback(id);
+    expect(next.listPlugins()[0].github).toEqual(plugin.github);
+    await next.uninstall(id, "1.0.0");
+    expect((await restart()).listPlugins()).toEqual([]);
+  });
 
-    const manager = new PluginManager(userDataDir, { bundledPluginRoot: bundledRoot });
-    await manager.reload();
-    await manager.uninstall("vendor.official", "0.1.0");
+  it("checks only the original repository and keeps one previous copy through successful and failed updates", async () => {
+    const { manager, remote, restart } = setup();
+    const initial = await manager.installGithub((await manager.previewGithub({ url }))!.token);
+    remote.commit = "b".repeat(40);
+    expect(await manager.previewGithub({ pluginId: id })).toBeNull();
+    remote.version = "1.0.1";
+    remote.broken = true;
+    await expect(manager.installGithub((await manager.previewGithub({ pluginId: id }))!.token)).rejects.toThrow(/invalid factory/);
+    expect(manager.listPlugins()[0]).toBe(initial.plugin);
+    expect((await restart()).listPlugins()[0].version).toBe("1.0.0");
+    remote.broken = false;
+    await manager.installGithub((await manager.previewGithub({ pluginId: id }))!.token);
+    remote.version = "1.0.2";
+    await manager.installGithub((await manager.previewGithub({ pluginId: id }))!.token);
+    expect(fs.existsSync(initial.plugin.installPath)).toBe(false);
+    const next = await restart();
+    expect(next.listPlugins()).toMatchObject([{ version: "1.0.2", previousVersion: "1.0.1" }]);
+    fs.unlinkSync(next.listPlugins()[0].manifestPath);
+    await next.reload();
+    expect(next.listPlugins()).toMatchObject([{ pluginId: id, status: "failed", previousVersion: "1.0.1" }]);
+    await next.rollback(id);
+    expect(next.listWorkflowRegistrations()[0].plugin.version).toBe("1.0.1");
+    expect(next.listWorkflowRegistrations()).toHaveLength(1);
+  });
 
-    copyBundledPlugin(
-      bundledRoot,
-      createPluginSource("vendor.official", "0.2.0", "vendor.official.workflow"),
-      "vendor.official-v2"
-    );
-    await manager.reload();
+  it("rejects stale, expired and modified reviews and refuses changes during active work", async () => {
+    const { manager, remote } = setup();
+    const stale = await manager.previewGithub({ url });
+    await manager.installGithub((await manager.previewGithub({ url }))!.token);
+    await expect(manager.installGithub(stale!.token)).rejects.toThrow(/changed/);
+    remote.version = "1.0.1";
+    const changed = await manager.previewGithub({ url });
+    fs.appendFileSync(path.join(remote.destination, "dist", "index.js"), "\nthrow Error('should not run');");
+    await expect(manager.installGithub(changed!.token)).rejects.toThrow(/changed/);
+    const expired = await manager.previewGithub({ url });
+    for (let i = 0; i < 8; i++) await manager.previewGithub({ url });
+    await expect(manager.installGithub(expired!.token)).rejects.toThrow(/expired/);
+    const update = await manager.previewGithub({ pluginId: id });
+    remote.busy = true;
+    await expect(manager.installGithub(update!.token)).rejects.toThrow(/Retry/);
+    expect(manager.listWorkflowRegistrations()[0].plugin.version).toBe("1.0.0");
+    remote.busy = false;
+    await manager.installGithub((await manager.previewGithub({ pluginId: id }))!.token);
+    remote.busy = true;
+    await expect(manager.rollback(id)).rejects.toThrow(/Retry/);
+    await expect(manager.uninstall(id)).rejects.toThrow(/Retry/);
+  });
 
-    expect(manager.listPlugins().map((plugin) => `${plugin.pluginId}@${plugin.version}`)).toEqual([
-      "vendor.official@0.2.0"
-    ]);
+  it("serves review, install, update check and rollback with an immediately refreshed registry", async () => {
+    const { manager, remote } = setup();
+    const workflows = createWorkflowRegistry(manager);
+    const server = new ApiServer({
+      plugins: manager,
+      workflows,
+      async reloadWorkflows() {
+        workflows.clear();
+        for (const [key, value] of createWorkflowRegistry(manager)) workflows.set(key, value);
+      }
+    } as ConstructorParameters<typeof ApiServer>[0]);
+    await server.start(0);
+    async function post(route: string, body: object) {
+      const response = await fetch(server.baseUrl + "/api/plugins/" + route, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+      });
+      expect(response.ok).toBe(true);
+      return response.json();
+    }
+    try {
+      const { preview } = await post("github/preview", { url });
+      expect(workflows.size).toBe(0);
+      await post("github/install", { token: preview.token });
+      expect(workflows.get(workflow)?.plugin.version).toBe("1.0.0");
+      expect(await post("github/preview", { pluginId: id })).toEqual({ preview: null });
+      remote.version = "1.0.1";
+      const update = await post("github/preview", { pluginId: id });
+      await post("github/install", { token: update.preview.token });
+      expect(workflows.get(workflow)?.plugin.version).toBe("1.0.1");
+      await post("rollback", { pluginId: id });
+      expect(workflows.get(workflow)?.plugin.version).toBe("1.0.0");
+    } finally {
+      await server.stop();
+    }
   });
 });
+
+const id = "vendor.example";
+const workflow = "vendor.example.workflow";
+const url = "https://github.com/vendor/example";
+
+function setup() {
+  const dir = tempDir("navoke-user-data-");
+  const remote = {
+    version: "1.0.0", commit: "a".repeat(40), busy: false, broken: false, destination: "",
+    executionMarker: path.join(dir, "executed")
+  };
+  const options = {
+    isBusy: (ids: string[]) => remote.busy && ids.includes(workflow),
+    githubSource: {
+      isNewerVersion: (candidate: string, installed: string) => candidate > installed,
+      async downloadGithubPlugin(request: string, destination: string) {
+        expect(request).toBe(url);
+        remote.destination = destination;
+        fs.cpSync(createPluginSource(id, remote.version, workflow), destination, { recursive: true });
+        const entry = path.join(destination, "dist", "index.js");
+        fs.appendFileSync(entry, remote.broken ? "throw Error('invalid factory');" :
+          `require("node:fs").writeFileSync(${JSON.stringify(remote.executionMarker)}, "loaded");`);
+        const manifest = pluginManifestSchema.parse(JSON.parse(fs.readFileSync(path.join(destination, "plugin.json"), "utf8")));
+        return { url, commit: remote.commit, manifest };
+      }
+    }
+  };
+  return {
+    manager: new PluginManager(dir, options), remote,
+    async restart() {
+      const manager = new PluginManager(dir, options);
+      await manager.reload();
+      return manager;
+    }
+  };
+}
 
 function tempDir(prefix: string): string {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -210,8 +328,4 @@ module.exports = {
     "utf8"
   );
   return dir;
-}
-
-function copyBundledPlugin(bundledRoot: string, sourceDir: string, folderName = path.basename(sourceDir)): void {
-  fs.cpSync(sourceDir, path.join(bundledRoot, folderName), { recursive: true });
 }

@@ -7,6 +7,7 @@ import { ApiServer } from "./api/server";
 import { SqliteStore } from "./db/sqliteStore";
 import { extensionBridge } from "./extension/extensionBridge";
 import { WorkflowLab } from "./lab/workflowLab";
+import * as githubSource from "./plugins/githubSource";
 import { PluginManager } from "./plugins/pluginManager";
 import { AppSettingsStore, projectDisplayName, renameProject as writeProjectName } from "./projectSettings";
 import { RuntimeEventBus } from "./runtime/eventBus";
@@ -29,6 +30,7 @@ interface RuntimeState {
 
 interface AppConfig {
   apiBaseUrl: string;
+  pluginMutationKey?: string;
   dataDir: string;
   projectDir: string | null;
   projectName: string | null;
@@ -74,7 +76,8 @@ async function bootstrap(): Promise<void> {
   agentSetupManager = createAgentSetupManager();
   pluginManager = new PluginManager(userDataDir, {
     disabled: process.argv.includes("--no-workflow-plugins"),
-    bundledPluginRoot: resolveBundledResourceDir("plugins")
+    githubSource,
+    isBusy: (ids) => runtime?.runner.hasActiveWork(ids) ?? false
   });
   await pluginManager.reload();
   replaceWorkflowRegistry(createWorkflowRegistry(pluginManager));
@@ -108,6 +111,7 @@ function applyUserDataDirOverride(): string {
 function getConfig(): AppConfig {
   return {
     apiBaseUrl: runtime?.apiServer.baseUrl ?? "",
+    pluginMutationKey: runtime?.apiServer.pluginMutationKey,
     dataDir: runtime?.paths.dataDir ?? "",
     projectDir: runtime?.paths.projectDir ?? null,
     projectName: runtime?.paths.projectDir ? projectDisplayName(runtime.paths.projectDir) : null,
@@ -160,9 +164,7 @@ async function openProject(projectDir: string): Promise<AppConfig> {
 }
 
 async function reloadWorkflows(): Promise<void> {
-  const plugins = getPluginManager();
-  await plugins.reload();
-  replaceWorkflowRegistry(createWorkflowRegistry(plugins));
+  replaceWorkflowRegistry(createWorkflowRegistry(getPluginManager()));
 }
 
 function replaceWorkflowRegistry(next: WorkflowRegistry): void {

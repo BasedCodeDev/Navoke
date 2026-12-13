@@ -49,10 +49,6 @@ jobs:
       - name: Build Windows installer
         run: npm run package:win
 
-      - name: Verify generated plugin files are current
-        shell: pwsh
-        run: git diff --exit-code -- plugins/navoke-chatgpt/dist/index.js plugins/navoke-hunyuan/dist/index.js plugins/navoke-hunyuan/dist/studioHelpers.js plugins/navoke-model-renderer/dist/index.js
-
       - name: Install and smoke test packaged app
         id: package
         shell: pwsh
@@ -72,9 +68,6 @@ jobs:
           $requiredPaths = @(
             $executable,
             (Join-Path $installDir 'resources\extension\manifest.json'),
-            (Join-Path $installDir 'resources\plugins\navoke-chatgpt\plugin.json'),
-            (Join-Path $installDir 'resources\plugins\navoke-hunyuan\plugin.json'),
-            (Join-Path $installDir 'resources\plugins\navoke-model-renderer\plugin.json'),
             (Join-Path $installDir 'resources\playwright-browsers')
           )
           foreach ($requiredPath in $requiredPaths) {

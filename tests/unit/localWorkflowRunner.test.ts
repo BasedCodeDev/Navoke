@@ -317,6 +317,8 @@ describe("LocalWorkflowRunner", () => {
     const runningRun = runner.enqueue({ workflowId: "test.blocking", name: "Running", workflowInput: { message: "run" } });
     await waitFor(() => store.getRun(runningRun.id)?.status === "running");
     const queuedRun = runner.enqueue({ workflowId: "test.blocking", name: "Queued", workflowInput: { message: "queue" } });
+    expect(runner.hasActiveWork(["test.blocking"])).toBe(true);
+    expect(runner.hasActiveWork(["other.workflow"])).toBe(false);
     const artifactDir = path.join(queuedRun.runDir!, "artifacts");
     fs.mkdirSync(artifactDir, { recursive: true });
     fs.writeFileSync(path.join(artifactDir, "artifact.json"), "{}");
@@ -422,6 +424,7 @@ describe("LocalWorkflowRunner", () => {
       status: "waiting_manual"
     });
     expect(pauseObservedAtCheckpoint).toBe(true);
+    expect(runner.hasActiveWork(["test.pause"])).toBe(true);
 
     runner.resume(run.id);
     await waitFor(() => store.getRun(run.id)?.status === "completed");

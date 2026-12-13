@@ -1,9 +1,0 @@
-{
-  "id": "navoke.hunyuan",
-  "name": "Navoke Hunyuan",
-  "version": "0.5.1",
-  "pluginApiVersion": "1",
-  "entrypoint": "dist/index.js",
-  "workflows": ["navoke.hunyuan.global.image-to-model", "navoke.hunyuan.global.inspect"],
-  "capabilities": ["filesystem.artifacts", "browser"]
-}

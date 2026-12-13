@@ -12,7 +12,7 @@ The important pattern is not "try a selector and hope". It is:
 4. Patch the plugin, renderer preset, and focused tests.
 5. Rebuild, reload the installed plugin, and rerun until the final artifact is produced.
 
-The Hunyuan image-to-model automation notes in [Hunyuan Image-To-Model OBJ Automation](./hunyuan-image-to-model-automation.md) are the concrete case study this loop came from.
+The Hunyuan image-to-model automation notes in `Based.Navoke.Hunyuan/Docs/hunyuan-image-to-model-automation.md` are the concrete case study this loop came from.
 
 ## When To Use This
 

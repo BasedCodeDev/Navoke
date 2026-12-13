@@ -5,17 +5,17 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta
       name="description"
-      content="Capture web workflows once, then reuse them as actions people can click and agents can call."
+      content="Turn tasks in apps without a usable API into reusable workflows. Run them in Navoke or let agents call them through its local API or CLI."
     />
     <meta name="theme-color" content="#0d0c11" />
     <meta name="author" content="Based Code" />
     <link rel="icon" type="image/png" sizes="any" href="./logo.png" />
     <link rel="apple-touch-icon" href="./logo.png" />
     <link rel="canonical" href="https://navoke.basedcode.dev/" />
-    <meta property="og:title" content="Navoke - Turn websites into reusable actions." />
+    <meta property="og:title" content="Navoke - Give agents an API for the apps you use." />
     <meta
       property="og:description"
-      content="Capture web workflows once, then reuse them as actions people can click and agents can call."
+      content="Turn tasks in apps without a usable API into reusable workflows. Run them in Navoke or let agents call them through its local API or CLI."
     />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://navoke.basedcode.dev/" />
@@ -25,14 +25,14 @@
     <meta property="og:image:height" content="630" />
     <meta property="og:image:alt" content="Navoke - Turn websites into reusable actions." />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Navoke - Turn websites into reusable actions." />
+    <meta name="twitter:title" content="Navoke - Give agents an API for the apps you use." />
     <meta
       name="twitter:description"
-      content="Capture web workflows once, then reuse them as actions people can click and agents can call."
+      content="Turn tasks in apps without a usable API into reusable workflows. Run them in Navoke or let agents call them through its local API or CLI."
     />
     <meta name="twitter:image" content="https://navoke.basedcode.dev/og.png" />
     <meta name="twitter:image:alt" content="Navoke - Turn websites into reusable actions." />
-    <title>Navoke - Turn websites into reusable actions.</title>
+    <title>Navoke - Give agents an API for the apps you use.</title>
   </head>
   <body>
     <svg class="icon-sprite" aria-hidden="true">
@@ -54,6 +54,7 @@
       <nav class="site-nav" aria-label="Primary navigation">
         <a href="#how-it-works">How it works</a>
         <a href="#why-navoke">Why Navoke</a>
+        <a class="plugins-link" href="./plugins/">Plugins</a>
         <a href="#workflows">Marketplace</a>
       </nav>
       <div class="header-actions">
@@ -68,9 +69,9 @@
             GitHub
           </a>
         </div>
-        <a class="button button-small attention-tick" href="https://github.com/BasedCodeDev/Navoke/releases" target="_blank" rel="noreferrer">
+        <a class="button button-small attention-tick" href="https://github.com/BasedCodeDev/Navoke/releases/download/v0.2.0/Navoke-Setup-0.2.0-x64.exe" target="_blank" rel="noreferrer">
           <svg class="icon icon-download" aria-hidden="true"><use href="#icon-download"></use></svg>
-          Download
+          Windows x64
         </a>
       </div>
     </header>
@@ -80,24 +81,21 @@
         <div class="hero-copy">
           <p class="eyebrow"><span>01 /</span> Capture once. Reuse on demand.</p>
           <h1>
-            <span class="headline-line">Turn websites into</span>
-            <em>reusable actions.</em>
+            <span class="headline-line">Give agents an API</span>
+            <em>for the apps you use.</em>
           </h1>
-          <p class="hero-lede">
-            <span>Capture once. Reuse whenever.</span>
-            <span class="hero-lede__action">Click to run, or let an agent call it.</span>
-          </p>
+          <p class="hero-lede">Turn tasks in apps without a usable API into reusable workflows. Run them in Navoke or let agents call them through its local API or CLI.</p>
           <div class="hero-actions">
-            <a class="button button-primary attention-tick" href="https://github.com/BasedCodeDev/Navoke/releases" target="_blank" rel="noreferrer">
+            <a class="button button-primary attention-tick" href="https://github.com/BasedCodeDev/Navoke/releases/download/v0.2.0/Navoke-Setup-0.2.0-x64.exe" target="_blank" rel="noreferrer">
               <svg class="icon icon-download" aria-hidden="true"><use href="#icon-download"></use></svg>
-              Download the installer
+              Download for Windows x64
             </a>
             <a class="text-link icon-link" href="https://github.com/BasedCodeDev/Navoke" target="_blank" rel="noreferrer">
               <svg class="icon icon-github" aria-hidden="true"><use href="#icon-github"></use></svg>
               View on GitHub
             </a>
           </div>
-          <p class="release-note">Installer releases are published on <span class="inline-brand">GitHub</span>.</p>
+          <p class="release-note"><a href="https://github.com/BasedCodeDev/Navoke/releases/tag/v0.2.0">v0.2.0 release notes</a> · <a href="https://github.com/BasedCodeDev/Navoke#run-on-linux">Linux source setup</a> · Linux installer coming soon.</p>
         </div>
 
         <figure
@@ -514,8 +512,9 @@
           <div class="marketplace-intro">
             <p class="marketplace-intro__lead">A shared library of ready-to-run web actions.</p>
             <p>
-              The marketplace will let creators publish working Navoke plugins. Others will be able to install them locally and run the same action with a click or an agent.
+              We’re building a marketplace where creators can share their workflows. Today you can install plugins directly from GitHub.
             </p>
+            <a class="button button-small" href="./plugins/">Browse available plugins <span aria-hidden="true">→</span></a>
           </div>
         </div>
 
@@ -597,7 +596,7 @@
           <p class="eyebrow"><span>07 /</span> For plugin authors</p>
           <h2>Write the steps. Navoke handles the rest.</h2>
           <p>
-            Your plugin describes what should happen on the website. Navoke handles inputs, browser access, progress, and saved results.
+            Your plugin defines the steps for tasks like automating a website or processing local files. Navoke handles inputs, progress, and saved results.
           </p>
           <a class="text-link icon-link" href="https://github.com/BasedCodeDev/Navoke#adding-workflows" target="_blank" rel="noreferrer">
             <svg class="icon icon-github" aria-hidden="true"><use href="#icon-github"></use></svg>
@@ -650,16 +649,16 @@
             <span></span><span></span><span></span><span></span>
           </div>
           <div class="hero-actions">
-            <a class="button button-primary attention-tick" href="https://github.com/BasedCodeDev/Navoke/releases" target="_blank" rel="noreferrer">
+            <a class="button button-primary attention-tick" href="https://github.com/BasedCodeDev/Navoke/releases/download/v0.2.0/Navoke-Setup-0.2.0-x64.exe" target="_blank" rel="noreferrer">
               <svg class="icon icon-download" aria-hidden="true"><use href="#icon-download"></use></svg>
-              Download the installer
+              Download for Windows x64
             </a>
             <a class="text-link icon-link" href="https://github.com/BasedCodeDev/Navoke" target="_blank" rel="noreferrer">
               <svg class="icon icon-github" aria-hidden="true"><use href="#icon-github"></use></svg>
               View the source
             </a>
           </div>
-          <p class="release-note">Installers will appear on the <span class="inline-brand"><svg class="icon icon-github" aria-hidden="true"><use href="#icon-github"></use></svg>GitHub</span> Releases page.</p>
+          <p class="release-note"><a href="https://github.com/BasedCodeDev/Navoke/releases/tag/v0.2.0">v0.2.0 release notes</a> · <a href="https://github.com/BasedCodeDev/Navoke#run-on-linux">Linux source setup</a> · Linux installer coming soon.</p>
         </div>
       </section>
     </main>
@@ -689,7 +688,7 @@
       </div>
       <div class="footer-meta">
         <a href="https://basedcode.dev/" target="_blank" rel="noreferrer">A Based Code project <span aria-hidden="true">↗</span></a>
-        <span>Local-first software · v0.1.0</span>
+        <span>Local-first software · v0.2.0</span>
       </div>
     </footer>
 

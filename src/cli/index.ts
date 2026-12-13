@@ -1,9 +1,11 @@
 #!/usr/bin/env node
+import { createInterface } from "node:readline/promises";
+import { isPluginUrl, pluginWarning, reviewPrompt, type GithubPluginPreview } from "./githubPlugin";
 import fs from "node:fs";
 import path from "node:path";
 import { DEFAULT_API_URL, discoverRuntime, type RuntimeDiscovery } from "./runtimeDiscovery";
 
-const CLI_VERSION = "0.1.0";
+const CLI_VERSION = "0.2.0";
 const ACTIVE_STATUSES = new Set(["queued", "running", "pausing", "waiting_manual"]);
 const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"]);
 
@@ -54,6 +56,7 @@ export interface CliDeps {
   cwd?: string;
   env?: NodeJS.ProcessEnv;
   pid?: number;
+  confirmPlugin?: ((prompt: string) => Promise<boolean>) | null;
   stdout?(line: string): void;
   stderr?(line: string): void;
   readFile?(filePath: string): string;
@@ -159,6 +162,38 @@ export async function runCli(argv = process.argv.slice(2), deps: CliDeps = {}): 
         return 0;
       }
       case "plugin-install": {
+        const url = parsed.pluginPath.trim();
+        if (isPluginUrl(url)) {
+          const { preview } = await request<{ preview: GithubPluginPreview | null }>(
+            runtime.apiUrl, "POST", "/api/plugins/github/preview", { url }
+          );
+          if (!preview) {
+            writeJson(stdout, { ok: true, ...context, upToDate: true });
+            return 0;
+          }
+          const confirm = deps.confirmPlugin === undefined
+            ? (process.stdin.isTTY && process.stderr.isTTY ? confirmInTerminal : null)
+            : deps.confirmPlugin;
+          if (!confirm) {
+            const { token, ...review } = preview;
+            writeJson(stderr, {
+              ok: false, ...context, preview: review,
+              error: {
+                code: "approval_required",
+                message: pluginWarning + " Use the Plugins tab or run this command in an interactive terminal.",
+                exitCode: 1
+              }
+            });
+            return 1;
+          }
+          if (!(await confirm(reviewPrompt(preview)))) {
+            writeJson(stdout, { ok: true, ...context, cancelled: true });
+            return 0;
+          }
+          const result = await request(runtime.apiUrl, "POST", "/api/plugins/github/install", { token: preview.token });
+          writeJson(stdout, { ok: true, ...context, result });
+          return 0;
+        }
         const result = await request(runtime.apiUrl, "POST", "/api/plugins/install", { path: parsed.pluginPath });
         writeJson(stdout, { ok: true, ...context, result });
         return 0;
@@ -239,6 +274,16 @@ export async function runCli(argv = process.argv.slice(2), deps: CliDeps = {}): 
       }
     });
     return exitCode;
+  }
+}
+
+async function confirmInTerminal(prompt: string): Promise<boolean> {
+  const terminal = createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    const answer = await terminal.question(prompt);
+    return /^(y|yes)$/i.test(answer.trim());
+  } finally {
+    terminal.close();
   }
 }
 
@@ -523,7 +568,7 @@ function commandList(): string[] {
     "navoke watch <runId>",
     "navoke --project <project-dir> pause|resume|cancel|delete <runId>",
     "navoke plugins",
-    "navoke --project <project-dir> plugin-install <path>"
+    "navoke --project <project-dir> plugin-install <path-or-github-url>"
   ];
 }
 

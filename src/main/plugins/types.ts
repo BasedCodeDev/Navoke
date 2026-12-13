@@ -25,6 +25,8 @@ export const pluginManifestSchema = z.object({
 export type PluginManifest = z.infer<typeof pluginManifestSchema>;
 
 export interface InstalledPluginRecord {
+  github?: { url: string; commit: string };
+  previousVersion?: string;
   pluginId: string;
   name: string;
   version: string;
