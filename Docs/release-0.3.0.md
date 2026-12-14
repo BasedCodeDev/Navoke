@@ -5,7 +5,7 @@ Navoke now opens Chromium tabs inside the desktop app. Workflow Lab and automate
 ## Upgrade from 0.2.0
 
 1. Finish active jobs, save exports and back up projects before updating. Run history and artifacts remain available. Resuming an interrupted job may require the original plugin version. Check provider history before retrying a submission that might have incurred charges.
-2. Install and restart Navoke 0.3.0 first. The Windows x64 installer is unsigned. Compare its SHA-256 against the accompanying checksum file. Linux x86_64 users can [run from source](https://github.com/BasedCodeDev/Navoke/tree/v0.3.0#run-on-linux).
+2. Install and restart Navoke 0.3.0 first. The Windows and Linux x64 installers are unsigned. Verify your download against the accompanying SHA-256 file. On a glibc-based Linux desktop, run `bash Navoke-Setup-0.3.0-linux-x64.run` without sudo. See the [Linux installation guide](https://github.com/BasedCodeDev/Navoke/tree/v0.3.0#linux-installer).
 3. In **Plugins**, review and approve each update from its existing source. For a new install, paste the linked repository URL. Only install plugins you trust. Plugins execute locally with application privileges.
 4. Sign in through **Browser**. Chrome sign-ins are separate. The Chrome extension and controller have been removed. You may uninstall the old add-on yourself. Replace any plugin that requests it. Compatible API 1 plugins still work. The versions below require plugin API 2, introduced in Navoke 0.3.0.
 

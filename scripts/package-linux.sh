@@ -6,6 +6,9 @@ name="Navoke-Setup-$version-linux-x64.run"
 cp public/assets/app-icon.png release/linux-unpacked/navoke.png
 cd release
 test -x linux-unpacked/navoke
+test ! -e linux-unpacked/resources/plugins
+test -s linux-unpacked/resources/agent-skills/navoke/SKILL.md
+node -e 'require("@electron/asar").extractFile("linux-unpacked/resources/app.asar", "dist/cli/index.js")'
 test -f linux-unpacked/resources/extension/manifest.json
 test -x linux-unpacked/resources/playwright-browsers/chromium-*/chrome-linux64/chrome
 test -x linux-unpacked/resources/playwright-browsers/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell
@@ -19,6 +22,3 @@ cat "$payload" >> "$name.tmp"
 chmod +x "$name.tmp"
 mv "$name.tmp" "$name"
 sha256sum "$name" | tee "$name.sha256"
-
-mkdir -p ../website/public/downloads
-cp "$name" "$name.sha256" ../website/public/downloads/

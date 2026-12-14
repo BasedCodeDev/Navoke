@@ -64,27 +64,48 @@ For troubleshooting, `npm run start:core` starts Navoke with `--no-workflow-plug
 
 ## Linux installer
 
-On a glibc-based x86_64 Linux desktop with Electron and Chromium system libraries and unprivileged user namespaces available, download **Linux x64** and its SHA-256 file. From your download folder, replace `<version>` with the downloaded version and run:
+Download [Navoke 0.3.0 for Linux x64](https://github.com/BasedCodeDev/Navoke/releases/download/v0.3.0/Navoke-Setup-0.3.0-linux-x64.run) and its [SHA-256 file](https://github.com/BasedCodeDev/Navoke/releases/download/v0.3.0/Navoke-Setup-0.3.0-linux-x64.run.sha256) into the same folder.
+
+### Compatibility and prerequisites
+
+- Use a glibc-based x86_64 desktop with X11 or Wayland. ARM and musl builds are unavailable. Navoke was tested on Omarchy x86_64.
+- The desktop needs the shared libraries used by Electron and Chromium, including GTK 3, NSS, ALSA, GBM and X11 libraries, and permission to create unprivileged user namespaces. If your system restricts user namespaces, ask your administrator about sandbox support.
+- The installer uses Bash, GNU coreutils, awk, tar, gzip and `flock` (util-linux). Allow about 1.2 GiB of free space in your home directory in addition to the download and any previous installation. The install location must allow executable files.
+- Electron, Playwright Chromium, the browser extension, CLI and Navoke agent skill are included. Node.js and npm are only needed for source builds. A fresh profile has no workflow plugins.
+
+### Install and launch
+
+Open a terminal in the download folder and run both commands as your desktop user. Do not use sudo. The checksum verifies the downloaded bytes against the release file. The installer is unsigned.
 
 ```bash
-sha256sum -c Navoke-Setup-<version>-linux-x64.run.sha256
-bash Navoke-Setup-<version>-linux-x64.run
+sha256sum -c Navoke-Setup-0.3.0-linux-x64.run.sha256 &&
+  bash Navoke-Setup-0.3.0-linux-x64.run
 ```
 
-Run as your desktop user without sudo. Open Navoke from the application menu or run `~/.local/opt/navoke/navoke`. The installer includes the browser extension and Playwright Chromium. Install workflow plugins separately. Close Navoke before upgrading and rerun the installer. To uninstall, remove `~/.local/opt/navoke` and `${XDG_DATA_HOME:-$HOME/.local/share}/applications/dev.basedcode.navoke.desktop`. Projects and preferences are stored separately.
+Open **Navoke** from the applications menu or run `~/.local/opt/navoke/navoke`. Open a project, then [install the plugins](#install-workflow-plugins) you need. For extension workflows, enable Developer mode at `chrome://extensions`, choose **Load unpacked** and select `~/.local/opt/navoke/resources/extension` in your normal browser. Use **Agent Setup** to install the optional CLI launcher and agent skills. Ensure `~/.local/bin` is on your PATH.
 
-### Build and preview locally
+### Upgrade and uninstall
 
-After `npm ci` with Node 22 on Linux x64, run `npm run package:linux` for the installer and checksum in `release/`. The build also stages them under `website/public/downloads/`. For a complete local draft, run:
+Finish active runs, quit Navoke, then verify and run the new installer using its versioned filenames. The installer stages the new app before replacing the managed copy and restores the old app if the shortcut update fails. It leaves projects, preferences and installed plugins in place. Reload the extension after upgrading.
+
+To uninstall, quit Navoke and remove these two items with your file manager:
+
+- `~/.local/opt/navoke`
+- `$XDG_DATA_HOME/applications/dev.basedcode.navoke.desktop` (normally `~/.local/share/applications/dev.basedcode.navoke.desktop`)
+
+Remove the unpacked extension from your browser. If you used Agent Setup, remove its launcher at `~/.local/bin/navoke` and its skill directories at `~/.agents/skills/navoke` or `~/.claude/skills/navoke` only if they still belong to that installation. Removing the app leaves user data intact.
+
+### Build and verify locally
+
+From a clean checkout on Linux x64 with Node 22 and npm, run the following from a graphical session:
 
 ```bash
-npm run draft:site
-bash scripts/check-linux-download.sh
-node scripts/smoke-package.cjs release/linux-unpacked/navoke
-npm run preview:site
+npm ci
+npm run package:linux
+bash scripts/check-linux-download.sh --smoke
 ```
 
-The preview at http://127.0.0.1:4174/ serves the local files. These commands do not publish. The Pages workflow builds and checks the installer before deployment on main or manual dispatch.
+The installer and checksum stay under `release/`. The check uses a temporary home, tests rollback and upgrades, then launches the installed app and exercises the CLI, plugin installation, workflow execution and Chromium. Omit `--smoke` for filesystem tests without a display.
 
 ## Windows installer
 
@@ -101,15 +122,23 @@ npm run package:win
 
 The installer is written to `release/Navoke-Setup-<version>-x64.exe`.
 
+## Release process
+
+The **Release desktop installers** workflow builds Windows and Linux once each on a version tag matching `package.json`. A single job verifies both checksums and creates one draft GitHub release. Review the assets and notes before publishing.
+
+To add Linux to an existing release that lacks both Linux assets, run the workflow manually on a reviewed revision with the matching app source and package version. Enter the existing tag, for example `v0.3.0`. This **uploads directly to the selected release** after validation. It skips Windows and leaves existing files and notes alone. Use it only after approval. If the reviewed local installer has already been attached, skip this workflow. Update the notes from `Docs/release-0.3.0.md` separately.
+
 ## Website
 
-The public Navoke landing page lives in `website` and builds independently from the Electron renderer.
+The public Navoke landing page lives in `website` and builds independently from the desktop installers. The links in `website/index.html` pin a released version. Check both installers and both checksums on GitHub before deploying a version change.
 
 ```text
 npm run dev:site
 npm run build:site
 npm run preview:site
 ```
+
+To check both download sections and plugin navigation in Chromium at desktop and phone sizes, run `npm run test:site` with Playwright Chromium installed. If you used `npm run prepare:browser`, set `PLAYWRIGHT_BROWSERS_PATH=.playwright-browsers` for this check. The check validates the links locally without fetching release files.
 
 GitHub Actions deploys the production build to GitHub Pages from `main`. To publish at `navoke.basedcode.dev`:
 
@@ -124,7 +153,7 @@ The Actions-based Pages deployment does not require a repository `CNAME` file.
 
 The app ships a JSON-only command line interface named `navoke`. It controls the currently running desktop app through the local API, so open the Electron app and a project before using CLI commands.
 
-Build and link the local CLI once:
+For a packaged installation, use **Agent Setup**. For a source checkout, build and link the local CLI once:
 
 ```text
 npm install
@@ -357,7 +386,7 @@ New-Item -ItemType Directory -Force $claudeSkills | Out-Null
 Copy-Item -Recurse -Force ".claude\skills\navoke" (Join-Path $claudeSkills "navoke")
 ```
 
-Manual skill copies do not install the CLI. When developing from source, build and link the CLI as described above. With the Windows desktop installation, use Agent Setup so the skill and launcher are installed together.
+Manual skill copies do not install the CLI. When developing from source, build and link the CLI as described above. With a Windows or Linux desktop installation, use Agent Setup so the skill and launcher are installed together.
 
 ## Selector Calibration
 

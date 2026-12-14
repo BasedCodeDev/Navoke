@@ -28,13 +28,12 @@ jobs:
           cache: npm
 
       - name: Install dependencies
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
         run: npm ci
 
       - name: Build website
-        run: npm run draft:site
-
-      - name: Check Linux download and installation
-        run: bash scripts/check-linux-download.sh
+        run: npm run build:site
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v6
