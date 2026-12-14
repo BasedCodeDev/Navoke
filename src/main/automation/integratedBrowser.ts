@@ -1,3 +1,7 @@
+import { randomUUID } from "node:crypto";
+import path from "node:path";
+import { managedBrowsers, type ManagedPage } from "./managedBrowser";
+import { connectTab } from "./tabTransport";
 import { session, WebContentsView, type BrowserWindow, type Session } from "electron";
 import type { BrowserCommand, BrowserState } from "../../shared/browser";
 import { allowedBrowserUrl, browserAddress } from "./browserPolicy";
@@ -24,6 +28,7 @@ interface Tab {
   view: WebContentsView;
   message: string;
   address: string;
+  owner?: string;
 }
 
 export function installIntegratedBrowser(window: BrowserWindow): void {
@@ -50,9 +55,9 @@ export function installIntegratedBrowser(window: BrowserWindow): void {
     const page = tab?.view.webContents;
     const state: BrowserState = {
       tabs: Array.from(tabs, ([id, entry]) => ({
-        id, title: entry.view.webContents.getTitle() || entry.address || "New tab"
+        id, owner: entry.owner, title: entry.view.webContents.getTitle() || entry.address || "New tab"
       })),
-      active, url: page?.getURL() || tab?.address || "",
+      active, url: (page?.getURL() === "about:blank" ? "" : page?.getURL()) || tab?.address || "",
       back: page?.navigationHistory.canGoBack() ?? false,
       forward: page?.navigationHistory.canGoForward() ?? false,
       loading: page?.isLoading() ?? false,
@@ -67,7 +72,7 @@ export function installIntegratedBrowser(window: BrowserWindow): void {
     tabs.delete(id);
     if (active === id) active = [...tabs.keys()].at(-1) ?? 0;
     layout();
-    tab.view.webContents.close({ waitForBeforeUnload: false });
+    if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close({ waitForBeforeUnload: false });
   }
 
   function create(): Tab {
@@ -112,6 +117,76 @@ export function installIntegratedBrowser(window: BrowserWindow): void {
     return tab;
   }
 
+  managedBrowsers.integrated = async options => {
+    options.signal?.throwIfAborted();
+    if (clearing || !allowedBrowserUrl(options.url)) throw new Error("Integrated tabs require an available session and an HTTPS URL.");
+    const tab = create();
+    const contents = tab.view.webContents;
+    const id = contents.id;
+    tab.owner = options.runId ? "Run " + options.runId.slice(0, 8) : "Lab";
+    tab.address = options.url;
+    contents.setBackgroundThrottling(false);
+    function show() {
+      if (!tabs.has(id)) return;
+      active = id;
+      layout();
+      publish();
+      host.send("browser:show");
+      if (window.isMinimized()) window.restore();
+      window.show();
+    }
+    show();
+    let connection: Awaited<ReturnType<typeof connectTab>> | undefined;
+    let closed = false;
+    let interactive = false;
+    const release = async () => {
+      if (closed) return;
+      closed = true;
+      options.signal?.removeEventListener("abort", cancel);
+      close(id);
+      publish();
+      await connection?.close().catch(() => undefined);
+    };
+    const cancel = () => { void release(); };
+    options.signal?.addEventListener("abort", cancel, { once: true });
+    try {
+      await contents.loadURL("about:blank");
+      connection = await connectTab(contents);
+      const page = connection.contexts()[0]?.pages()[0];
+      if (!page) throw new Error("Could not attach to the integrated tab.");
+      page.once("close", cancel);
+      page.setDefaultTimeout(30_000);
+      await page.goto(options.url, { waitUntil: "domcontentloaded", timeout: 45_000 });
+      options.signal?.throwIfAborted();
+      const handle: ManagedPage = {
+        id: randomUUID(), page, profileName: options.profileName, workflowId: options.workflowId,
+        runId: options.runId, projectDir: path.resolve(options.paths.projectDir), headless: false,
+        get closed() { return closed || page.isClosed(); },
+        get paused() { return interactive || Boolean(options.isPaused?.()); },
+        async execute(operation) {
+          options.signal?.throwIfAborted();
+          if (this.closed) throw new Error("Integrated workflow tab closed. Check the saved phase before retrying.");
+          return operation(page);
+        },
+        async recoverVisible(manual) {
+          options.signal?.throwIfAborted();
+          await options.beforeRestart?.();
+          interactive = true;
+          try {
+            show();
+            await manual(page);
+            await options.afterRestart?.(page);
+          } finally { interactive = false; }
+        },
+        close: release
+      };
+      return handle;
+    } catch (error) {
+      await release();
+      throw error;
+    }
+  };
+
   // Scope commands to the trusted shell's main frame. Guests never get a preload.
   host.ipc.handle("browser:command", async (event, command: BrowserCommand) => {
     if (event.senderFrame !== host.mainFrame) throw new Error("Invalid browser caller");
@@ -125,6 +200,10 @@ export function installIntegratedBrowser(window: BrowserWindow): void {
       };
       layout();
       return;
+    }
+    const target = command.type === "close" ? command.id : active;
+    if (tabs.get(target)?.owner && ["close", "navigate", "back", "forward", "reload", "stop"].includes(command.type)) {
+      throw new Error("Use the owning run or Workflow Lab to control this tab.");
     }
     if (!clearing) switch (command.type) {
       case "state": break;
@@ -149,6 +228,7 @@ export function installIntegratedBrowser(window: BrowserWindow): void {
         break;
       }
       case "clear":
+        if ([...tabs.values()].some(tab => tab.owner)) throw new Error("Finish workflow and Lab sessions before clearing.");
         clearing = true;
         for (const id of tabs.keys()) close(id);
         publish();
@@ -172,6 +252,7 @@ export function installIntegratedBrowser(window: BrowserWindow): void {
     }
   });
   window.on("closed", () => {
+    managedBrowsers.integrated = undefined;
     for (const id of tabs.keys()) close(id);
   });
 }

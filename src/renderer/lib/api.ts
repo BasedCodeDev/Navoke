@@ -429,7 +429,7 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: {
       "Content-Type": "application/json",
-      ...(path.startsWith("/api/plugins/") && init?.method && init.method !== "GET" && config.pluginMutationKey
+      ...(init?.method && init.method !== "GET" && config.pluginMutationKey
         ? { "X-Navoke-Plugin-Key": config.pluginMutationKey }
         : {}),
       ...(init?.headers ?? {})

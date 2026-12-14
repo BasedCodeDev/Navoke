@@ -94,3 +94,73 @@ test("integrated browser isolates guests, transfers files and reuses only unclea
     await app?.close();
   }
 });
+
+test("SDK run owns one visible tab and saves its download without a separate browser", async ({ request }, info) => {
+  const project = info.outputPath("project");
+  const file = info.outputPath("reference.txt");
+  fs.mkdirSync(project, { recursive: true });
+  fs.writeFileSync(file, "workflow transfer");
+  const app = await electron.launch({
+    args: [path.resolve("dist/main/main.js")],
+    env: { ...process.env, NAVOKE_USER_DATA_DIR: info.outputPath("profile") }
+  });
+  try {
+    const page = await app.firstWindow();
+    const { apiBaseUrl } = await page.evaluate(async dir => {
+      await window.navoke.dismissFirstRunAgentSetup();
+      await window.navoke.dismissFirstRunBrowserExtensionSetup();
+      return window.navoke.openProject(dir);
+    }, project);
+    await page.reload();
+    await app.evaluate(({ session }) => {
+      session.fromPartition("persist:navoke-browser").protocol.handle("https", req => new Response(
+        req.url.endsWith("/studio") ? `
+          <title>Studio</title><input type="file"><button>Export</button>
+          <script>document.querySelector('button').onclick = () => {
+            const anchor = document.createElement('a');
+            anchor.href = URL.createObjectURL(document.querySelector('input').files[0]);
+            anchor.download = 'fixture.txt';
+            anchor.click();
+          }</script>` : "<title>Account</title><script>localStorage.setItem('fixture','ready')</script>",
+        { headers: { "Content-Type": "text/html" } }));
+    });
+    const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
+    await click("Browser");
+    const address = page.getByLabel("Website address");
+    await address.fill("fixture.example");
+    await address.press("Enter");
+    await expect(page.getByRole("button", { name: "Account", exact: true })).toBeVisible();
+    await click("Runs");
+    const post = async (url: string, data = {}) => {
+      const response = await request.post(apiBaseUrl + "/api/" + url, { data });
+      expect(response.ok(), await response.text()).toBeTruthy();
+      return response.json();
+    };
+    for (const route of ["lab/sessions", "runs", "library/entry/runs"]) {
+      const denied = await request.post(apiBaseUrl + "/api/" + route, {
+        headers: { Origin: "https://fixture.example" }, data: {}
+      });
+      expect(denied.status()).toBe(403);
+    }
+    await post("plugins/install", { path: path.resolve("tests/e2e/fixtures/integrated-plugin") });
+    const run = await post("runs", { workflowId: "navoke.test.integrated", input: { file } });
+    const details = async () => (await request.get(apiBaseUrl + "/api/runs/" + run.id)).json();
+    const status = async () => {
+      const { run } = await details();
+      return run.error || run.status;
+    };
+    await expect.poll(status, { timeout: 10000 }).toBe("waiting_manual");
+    await expect(address).toHaveValue("https://fixture.example/studio");
+    await expect(address).toBeDisabled();
+    const sessions = await (await request.get(apiBaseUrl + "/api/lab/sessions")).json();
+    expect(sessions).toHaveLength(1);
+    await post("lab/sessions/" + sessions[0].id + "/inspect");
+    await post("runs/" + run.id + "/resume");
+    await expect.poll(status, { timeout: 12000 }).toBe("completed");
+    const { artifacts } = await details();
+    expect(fs.readFileSync(artifacts.find((item: { kind: string }) => item.kind === "download").path, "utf8")).toBe("workflow transfer");
+    await expect(address).toHaveValue("https://fixture.example/");
+  } finally {
+    await app.close();
+  }
+});

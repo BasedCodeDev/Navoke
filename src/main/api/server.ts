@@ -46,10 +46,10 @@ export class ApiServer {
     app.use(cors({ origin: true }));
     // Only the desktop renderer gets this key over IPC. Native CLI requests
     // have no Origin. Electron's file page and opaque web origins both send "null".
-    app.use("/api/plugins", (req, res, next) => {
+    app.use(["/api/plugins", "/api/lab", "/api/runs", "/api/library"], (req, res, next) => {
       if (req.method !== "GET" && req.headers.origin !== undefined &&
           req.get("X-Navoke-Plugin-Key") !== this.pluginMutationKey) {
-        res.status(403).json({ error: "Use the Navoke Plugins tab to manage plugins." });
+        res.status(403).json({ error: "Use the Navoke desktop app for this operation." });
         return;
       }
       next();

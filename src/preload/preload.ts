@@ -2,6 +2,11 @@ import { contextBridge, ipcRenderer } from "electron";
 
 contextBridge.exposeInMainWorld("navoke", {
   browserCommand: (command: unknown) => ipcRenderer.invoke("browser:command", command),
+  onShowBrowser: (callback: () => void) => {
+    const listener = () => callback();
+    ipcRenderer.on("browser:show", listener);
+    return () => { ipcRenderer.removeListener("browser:show", listener); };
+  },
   onBrowserState: (callback: (state: unknown) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, state: unknown) => callback(state);
     ipcRenderer.on("browser:state", listener);

@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 
 export function BrowserPanel({ covered }: { covered: boolean }) {
   const [state, setState] = useState<BrowserState>();
+  const owned = Boolean(state?.tabs.find(tab => tab.id === state.active)?.owner);
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState(false);
@@ -62,8 +63,8 @@ export function BrowserPanel({ covered }: { covered: boolean }) {
             <div key={tab.id} className={cn("flex w-44 shrink-0 items-center rounded-md px-2 text-xs",
               tab.id === state.active ? "bg-background shadow-sm" : "text-muted-foreground hover:bg-muted")}>
               <button className="flex-1 truncate py-2 text-left" aria-pressed={tab.id === state.active}
-                onClick={() => send({ type: "activate", id: tab.id })}>{tab.title}</button>
-              <button aria-label={"Close " + tab.title} className="rounded p-1 hover:bg-muted"
+                onClick={() => send({ type: "activate", id: tab.id })}>{tab.owner && <strong>{tab.owner} · </strong>}{tab.title}</button>
+              <button disabled={!!tab.owner} aria-label={"Close " + tab.title} className="rounded p-1 hover:bg-muted disabled:hidden"
                 onClick={() => send({ type: "close", id: tab.id })}><X size={14} /></button>
             </div>
           ))}
@@ -76,15 +77,15 @@ export function BrowserPanel({ covered }: { covered: boolean }) {
         event.preventDefault();
         navigate(address.current!.value);
       }}>
-        <Button type="button" size="sm" variant="ghost" aria-label="Back" disabled={!state?.back} onClick={() => send({ type: "back" })}><ArrowLeft size={16} /></Button>
-        <Button type="button" size="sm" variant="ghost" aria-label="Forward" disabled={!state?.forward} onClick={() => send({ type: "forward" })}><ArrowRight size={16} /></Button>
-        <Button type="button" size="sm" variant="ghost" aria-label={state?.loading ? "Stop" : "Reload"} disabled={!state?.url}
+        <Button type="button" size="sm" variant="ghost" aria-label="Back" disabled={owned || !state?.back} onClick={() => send({ type: "back" })}><ArrowLeft size={16} /></Button>
+        <Button type="button" size="sm" variant="ghost" aria-label="Forward" disabled={owned || !state?.forward} onClick={() => send({ type: "forward" })}><ArrowRight size={16} /></Button>
+        <Button type="button" size="sm" variant="ghost" aria-label={state?.loading ? "Stop" : "Reload"} disabled={owned || !state?.url}
           onClick={() => send({ type: state?.loading ? "stop" : "reload" })}>{state?.loading ? <X size={16} /> : <RefreshCw size={15} />}</Button>
-        <Input disabled={!state || state.clearing} ref={address} aria-label="Website address" autoComplete="off" spellCheck={false} className="mx-1 h-8"
+        <Input disabled={owned || !state || state.clearing} ref={address} aria-label="Website address" autoComplete="off" spellCheck={false} className="mx-1 h-8"
           placeholder="Enter a website address" value={draft ?? state?.url ?? ""}
           onBlur={event => { if (!event.relatedTarget) setDraft(null); }} onFocus={event => event.target.select()} onChange={event => setDraft(event.target.value)}
           onKeyDown={event => { if (event.key === "Escape") setDraft(null); }}/>
-        <Button size="sm" disabled={state?.clearing}>Go</Button>
+        <Button size="sm" disabled={owned || state?.clearing}>Go</Button>
       </form>
       {message && <p role="alert" className="px-4 py-2 text-sm text-destructive">{message}</p>}
       <div ref={viewport} className="grid min-h-0 flex-1 place-items-center overflow-auto">
@@ -101,7 +102,7 @@ export function BrowserPanel({ covered }: { covered: boolean }) {
           <div className="max-w-md space-y-3 px-5 text-center">
             <Globe className="mx-auto text-primary" size={32} />
             <h2 className="text-lg font-semibold">{state?.clearing ? "Clearing session…" : "Open a service"}</h2>
-            <p className="text-sm text-muted-foreground">Sign in directly on a trusted HTTPS site. Tabs share saved sign-ins on this device across projects. Workflows still use their existing browsers.</p>
+            <p className="text-sm text-muted-foreground">Sign in directly on a trusted HTTPS site. Tabs share saved sign-ins on this device across projects. Choose the navoke-integrated profile for compatible workflows.</p>
             <Button size="sm" variant="outline" onClick={() => address.current?.focus()}>Enter website address</Button>
           </div>
         )}

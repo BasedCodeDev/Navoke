@@ -273,6 +273,11 @@ export default function App(): JSX.Element {
   const [browserSetupGraceElapsed, setBrowserSetupGraceElapsed] = useState(false);
   const [selectedWorkflowId, setSelectedWorkflowId] = useState("");
   const [workspaceView, setWorkspaceView] = useState<"runs" | "lab" | "plugins" | "browser">("runs");
+  useEffect(() => window.navoke.onShowBrowser(() => {
+    setSelectedRunId(null);
+    setLibraryDrawerOpen(false);
+    setWorkspaceView("browser");
+  }), []);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [workflowValues, setWorkflowValues] = useState<WorkflowFormValues>({});
@@ -417,6 +422,8 @@ export default function App(): JSX.Element {
   const workflows = workflowsQuery.data ?? [];
   const plugins = pluginsQuery.data?.plugins ?? [];
   const selectedWorkflow = workflows.find((workflow) => workflow.manifest.id === selectedWorkflowId);
+  const profileWorkflow = workflowHasCapability(selectedWorkflow, "browser.profile");
+  const integratedProfile = profileWorkflow && workflowValues.profileName === "navoke-integrated";
   const isExtensionWorkflow = workflowHasCapability(selectedWorkflow, "extension.tabRouting");
 
   useEffect(() => {
@@ -454,7 +461,7 @@ export default function App(): JSX.Element {
       return createRun({ workflowId: selectedWorkflowId, name, input: workflowInput });
     },
     onSuccess: (run) => {
-      setSelectedRunId(run.id);
+      if (!integratedProfile) setSelectedRunId(run.id);
       setNewRunModalMode(null);
       setResubmitSourceRun(null);
       setLibrarySourceEntry(null);
@@ -873,7 +880,22 @@ export default function App(): JSX.Element {
         />
       ) : null}
 
-      {selectedWorkflow?.manifest.inputFields.map((field) => (
+      {profileWorkflow && (
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={integratedProfile}
+            onChange={event => {
+              const integrated = event.target.checked;
+              setWorkflowValues(current => ({
+                ...current, profileName: integrated ? "navoke-integrated" : "default",
+                ...(selectedWorkflow?.manifest.inputFields.some(field => field.name === "headless") ?
+                  { headless: !integrated } : {})
+              }));
+            }} />
+          Use the integrated browser and its saved sign-in (visible tab)
+        </label>
+      )}
+      {selectedWorkflow?.manifest.inputFields.filter(field =>
+        !integratedProfile || !["profileName", "headless"].includes(field.name)).map((field) => (
         <WorkflowInputFieldControl
           key={field.name}
           field={field}

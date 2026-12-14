@@ -64,6 +64,7 @@ declare global {
   interface Window {
     navoke: {
       browserCommand(command: import("../../shared/browser").BrowserCommand): Promise<void>;
+      onShowBrowser(callback: () => void): () => void;
       onBrowserState(callback: (state: import("../../shared/browser").BrowserState) => void): () => void;
       getConfig(): Promise<NavokeConfig>;
       getAgentSetupStatus(): Promise<NavokeAgentSetupStatus>;

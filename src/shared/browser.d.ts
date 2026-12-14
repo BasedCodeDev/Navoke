@@ -5,7 +5,7 @@ export type BrowserCommand =
   | { type: "layout"; bounds: { x: number; y: number; width: number; height: number } | null };
 
 export interface BrowserState {
-  tabs: Array<{ id: number; title: string }>;
+  tabs: Array<{ id: number; owner?: string; title: string }>;
   active: number;
   url: string;
   loading: boolean;

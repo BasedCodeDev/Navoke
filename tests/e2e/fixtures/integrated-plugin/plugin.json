@@ -1,0 +1,9 @@
+{
+  "id": "navoke.test.integrated",
+  "name": "Integrated browser test",
+  "version": "0.1.0",
+  "pluginApiVersion": "1",
+  "entrypoint": "index.js",
+  "workflows": ["navoke.test.integrated"],
+  "capabilities": ["filesystem.artifacts", "browser"]
+}
