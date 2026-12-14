@@ -27,7 +27,7 @@ rmdir "$shortcut"
 bash "$name"
 test -x "$app/navoke"
 test -f "$app/resources/app.asar"
-test -f "$app/resources/extension/manifest.json"
+test ! -e "$app/resources/extension"
 test -s "$app/resources/agent-skills/navoke/SKILL.md"
 test ! -e "$app/resources/plugins"
 test -x "$app"/resources/playwright-browsers/chromium-*/chrome-linux64/chrome

@@ -26,7 +26,7 @@ sha256sum -c Navoke-Setup-0.2.0-linux-x64.run.sha256 &&
   bash Navoke-Setup-0.2.0-linux-x64.run
 ```
 
-Open Navoke from the application menu or run `~/.local/opt/navoke/navoke`. The package includes Chromium, the unpacked browser extension, CLI and agent skill. Use **Agent Setup** for the CLI launcher and skills. Install workflow plugins separately. Close the app before upgrading and reload the extension afterward.
+Open Navoke from the application menu or run `~/.local/opt/navoke/navoke`. The package includes Chromium, the CLI and agent skill. Use **Agent Setup** for the CLI launcher and skills. Install workflow plugins separately. Close the app before upgrading.
 
 [Linux requirements and uninstall instructions](https://github.com/BasedCodeDev/Navoke#linux-installer) · [Run from source](https://github.com/BasedCodeDev/Navoke/tree/v0.2.0#run-on-linux)
 

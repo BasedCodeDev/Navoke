@@ -9,7 +9,7 @@ test -x linux-unpacked/navoke
 test ! -e linux-unpacked/resources/plugins
 test -s linux-unpacked/resources/agent-skills/navoke/SKILL.md
 node -e 'require("@electron/asar").extractFile("linux-unpacked/resources/app.asar", "dist/cli/index.js")'
-test -f linux-unpacked/resources/extension/manifest.json
+test ! -e linux-unpacked/resources/extension
 test -x linux-unpacked/resources/playwright-browsers/chromium-*/chrome-linux64/chrome
 test -x linux-unpacked/resources/playwright-browsers/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell
 

@@ -71,7 +71,7 @@ Download [Navoke 0.3.0 for Linux x64](https://github.com/BasedCodeDev/Navoke/rel
 - Use a glibc-based x86_64 desktop with X11 or Wayland. ARM and musl builds are unavailable. Navoke was tested on Omarchy x86_64.
 - The desktop needs the shared libraries used by Electron and Chromium, including GTK 3, NSS, ALSA, GBM and X11 libraries, and permission to create unprivileged user namespaces. If your system restricts user namespaces, ask your administrator about sandbox support.
 - The installer uses Bash, GNU coreutils, awk, tar, gzip and `flock` (util-linux). Allow about 1.2 GiB of free space in your home directory in addition to the download and any previous installation. The install location must allow executable files.
-- Electron, Playwright Chromium, the browser extension, CLI and Navoke agent skill are included. Node.js and npm are only needed for source builds. A fresh profile has no workflow plugins.
+- Current builds include integrated Chromium, Playwright Chromium, the CLI and the Navoke agent skill. Node.js and npm are only needed for source builds. A fresh profile has no workflow plugins.
 
 ### Install and launch
 
@@ -82,18 +82,18 @@ sha256sum -c Navoke-Setup-0.3.0-linux-x64.run.sha256 &&
   bash Navoke-Setup-0.3.0-linux-x64.run
 ```
 
-Open **Navoke** from the applications menu or run `~/.local/opt/navoke/navoke`. Open a project, then [install the plugins](#install-workflow-plugins) you need. For extension workflows, enable Developer mode at `chrome://extensions`, choose **Load unpacked** and select `~/.local/opt/navoke/resources/extension` in your normal browser. Use **Agent Setup** to install the optional CLI launcher and agent skills. Ensure `~/.local/bin` is on your PATH.
+Open **Navoke** from the applications menu or run `~/.local/opt/navoke/navoke`. Open a project, then [install the plugins](#install-workflow-plugins) you need. For current browser workflows, follow the [integrated Chromium migration guide](Docs/chromium-plugins.md). Use **Agent Setup** to install the optional CLI launcher and agent skills. Ensure `~/.local/bin` is on your PATH.
 
 ### Upgrade and uninstall
 
-Finish active runs, quit Navoke, then verify and run the new installer using its versioned filenames. The installer stages the new app before replacing the managed copy and restores the old app if the shortcut update fails. It leaves projects, preferences and installed plugins in place. Reload the extension after upgrading.
+Finish active runs, quit Navoke, then verify and run the new installer using its versioned filenames. The installer stages the new app before replacing the managed copy and restores the old app if the shortcut update fails. It leaves projects, preferences and installed plugins in place. Update affected plugins under **Plugins** before running them.
 
 To uninstall, quit Navoke and remove these two items with your file manager:
 
 - `~/.local/opt/navoke`
 - `$XDG_DATA_HOME/applications/dev.basedcode.navoke.desktop` (normally `~/.local/share/applications/dev.basedcode.navoke.desktop`)
 
-Remove the unpacked extension from your browser. If you used Agent Setup, remove its launcher at `~/.local/bin/navoke` and its skill directories at `~/.agents/skills/navoke` or `~/.claude/skills/navoke` only if they still belong to that installation. Removing the app leaves user data intact.
+If you used Agent Setup, remove its launcher at `~/.local/bin/navoke` and its skill directories at `~/.agents/skills/navoke` or `~/.claude/skills/navoke` only if they still belong to that installation. Removing the app leaves user data intact.
 
 ### Build and verify locally
 
