@@ -101,7 +101,9 @@ test("integrated browser isolates guests, transfers files and reuses only unclea
 
 test("SDK run owns one visible tab and saves its download without a separate browser", async ({ request }, info) => {
   const project = info.outputPath("project");
-  const file = info.outputPath("reference.txt");
+  const file = info.outputPath("mounted", "reference.txt");
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(info.outputPath("secret.txt"), "outside");
   fs.mkdirSync(project, { recursive: true });
   fs.writeFileSync(file, "workflow transfer");
   const app = await electron.launch({
@@ -154,6 +156,13 @@ test("SDK run owns one visible tab and saves its download without a separate bro
     }
     expect(await page.evaluate(async url => (await fetch(url + "/api/runs")).status, apiBaseUrl)).toBe(200);
     await post("plugins/install", { path: path.resolve("tests/e2e/fixtures/integrated-plugin") });
+    const local = await post("runs", { workflowId: "navoke.test.integrated", input: { file, local: true } });
+    await expect.poll(async () => {
+      const { run } = await (await request.get(apiBaseUrl + "/api/runs/" + local.id)).json();
+      return run.error || run.status;
+    }, { timeout: 10000 }).toBe("completed");
+    await expect.poll(() => app.evaluate(({ webContents }) => webContents.getAllWebContents()
+      .filter(page => page.getURL().includes("local.navoke.invalid")).length)).toBe(0);
     const run = await post("runs", { workflowId: "navoke.test.integrated", input: { file } });
     const details = async () => (await request.get(apiBaseUrl + "/api/runs/" + run.id)).json();
     const status = async () => {

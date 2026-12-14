@@ -10,6 +10,7 @@ export interface BrowserState {
   runId?: string;
   runStatus?: string;
   manualMessage?: string;
+  materials?: { text: string; files: string[] };
   url: string;
   loading: boolean;
   back: boolean;

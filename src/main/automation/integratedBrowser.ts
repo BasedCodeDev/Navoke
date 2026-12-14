@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { managedBrowsers, type ManagedPage } from "./managedBrowser";
+import { managedBrowsers, type ManagedPage, type ManagedPageOptions } from "./managedBrowser";
 import { connectTab } from "./tabTransport";
-import { session, WebContentsView, type BrowserWindow, type Session } from "electron";
+import { dialog, session, WebContentsView, type BrowserWindow, type Session } from "electron";
 import type { BrowserCommand, BrowserState } from "../../shared/browser";
 import { allowedBrowserUrl, browserAddress } from "./browserPolicy";
 
@@ -33,6 +33,7 @@ interface Tab {
   workflowId?: string;
   runStatus?: string;
   manualMessage?: string;
+  materials?: BrowserState["materials"];
   release?: () => void;
 }
 
@@ -90,6 +91,7 @@ export function installIntegratedBrowser(window: BrowserWindow, onRunLost: (id: 
         id, owner: entry.owner, title: entry.view.webContents.getTitle() || entry.address || "New tab"
       })),
       runId: tab?.runId, runStatus: tab?.runStatus, manualMessage: tab?.manualMessage,
+      materials: tab?.runStatus === "waiting_manual" ? tab.materials : undefined,
       active, url: (page?.getURL() === "about:blank" ? "" : page?.getURL()) || tab?.address || "",
       back: page?.navigationHistory.canGoBack() ?? false,
       forward: page?.navigationHistory.canGoForward() ?? false,
@@ -155,7 +157,7 @@ export function installIntegratedBrowser(window: BrowserWindow, onRunLost: (id: 
     return tab;
   }
 
-  managedBrowsers.integrated = async options => {
+  function ownTab(options: Pick<ManagedPageOptions, "url" | "signal" | "workflowId" | "runId" | "exclusiveIntegrated">) {
     options.signal?.throwIfAborted();
     if (clearing || !allowedBrowserUrl(options.url)) throw new Error("Integrated tabs require an available session and an HTTPS URL.");
     if (options.runId && options.exclusiveIntegrated && Array.from(tabs.values()).some(tab =>
@@ -188,7 +190,7 @@ export function installIntegratedBrowser(window: BrowserWindow, onRunLost: (id: 
       host.send("browser:show");
     }
     show();
-    let connection: Awaited<ReturnType<typeof connectTab>> | undefined;
+    let disconnect: (() => Promise<void>) | undefined;
     let closed = false;
     const release = async () => {
       if (closed) return;
@@ -196,7 +198,7 @@ export function installIntegratedBrowser(window: BrowserWindow, onRunLost: (id: 
       options.signal?.removeEventListener("abort", cancel);
       close(id);
       publish();
-      await connection?.close().catch(() => undefined);
+      await disconnect?.().catch(() => undefined);
     };
     const cancel = () => { void release(); };
     const lost = () => {
@@ -207,13 +209,53 @@ export function installIntegratedBrowser(window: BrowserWindow, onRunLost: (id: 
     tab.release = lost;
     contents.once("destroyed", lost);
     options.signal?.addEventListener("abort", cancel, { once: true });
+    return { contents, tab, show, release, lost, get closed() { return closed; },
+      onRelease(callback: () => Promise<void>) { disconnect = callback; }
+    };
+  }
+
+  // Manual sessions use ordinary browser downloads. Only the user can select
+  // an output file. No debugger or DOM access is needed for this path.
+  managedBrowsers.manual = async options => {
+    const owner = ownTab(options);
+    try {
+      await owner.contents.loadURL(options.url);
+      options.signal.throwIfAborted();
+      return {
+        show(materials) {
+          owner.tab.materials = materials;
+          owner.show();
+        },
+        close: owner.release,
+        async chooseImage() {
+          options.signal.throwIfAborted();
+          if (owner.closed) throw new Error("Workflow tab closed");
+          const result = await dialog.showOpenDialog(window, {
+            title: "Import the saved image for this workflow",
+            properties: ["openFile"],
+            filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp"] }]
+          });
+          options.signal.throwIfAborted();
+          return result.canceled ? undefined : result.filePaths[0];
+        }
+      };
+    } catch (error) {
+      await owner.release();
+      throw error;
+    }
+  };
+
+  managedBrowsers.integrated = async options => {
+    const owner = ownTab(options);
+    const { contents, tab, show, release, lost } = owner;
     try {
       await contents.loadURL("about:blank");
-      connection = await connectTab(contents, options.maxDownloadBytes);
-      if (closed) {
+      const connection = await connectTab(contents, options.maxDownloadBytes);
+      if (owner.closed) {
         await connection.close();
         throw new Error("Tab closed during attachment");
       }
+      owner.onRelease(() => connection.close());
       connection.once("disconnected", lost);
       const page = connection.contexts()[0]?.pages()[0];
       if (!page) throw new Error("Could not attach to the integrated tab.");
@@ -224,7 +266,7 @@ export function installIntegratedBrowser(window: BrowserWindow, onRunLost: (id: 
       const handle: ManagedPage = {
         backend: "integrated", id: randomUUID(), page, profileName: options.profileName, workflowId: options.workflowId,
         runId: options.runId, projectDir: path.resolve(options.paths.projectDir), headless: false,
-        get closed() { return closed || page.isClosed(); },
+        get closed() { return owner.closed || page.isClosed(); },
         get paused() { return tab.runStatus === "waiting_manual"; },
         async execute(operation) {
           options.signal?.throwIfAborted();
@@ -312,6 +354,7 @@ export function installIntegratedBrowser(window: BrowserWindow, onRunLost: (id: 
     }
   });
   window.on("closed", () => {
+    managedBrowsers.manual = undefined;
     managedBrowsers.integrated = undefined;
     shield?.webContents?.close();
     bounds = null;
@@ -323,6 +366,7 @@ export function installIntegratedBrowser(window: BrowserWindow, onRunLost: (id: 
   return (runId: string, status: string, message?: string | null) => {
     for (const tab of tabs.values()) {
       if (tab.runId !== runId || tab.runStatus === status) continue;
+      if (tab.runStatus === "waiting_manual") tab.materials = undefined;
       tab.runStatus = status;
       tab.manualMessage = status === "waiting_manual" ? message ?? undefined : undefined;
       layout();

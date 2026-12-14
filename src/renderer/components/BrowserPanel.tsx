@@ -76,8 +76,20 @@ export function BrowserPanel({ covered }: { covered: boolean }) {
       </div>
       {state?.runId && (
         <div className="flex items-center justify-between gap-2 border-b px-3 py-1 text-sm">
-          <span>{state.runStatus === "waiting_manual" ? state.manualMessage ?? "Complete the requested step here, then resume." :
+          <div className="max-h-36 min-w-0 select-text overflow-auto whitespace-pre-wrap break-words">
+            <span>{state.runStatus === "waiting_manual" ? state.manualMessage ?? "Complete the requested step here, then resume." :
             state.runStatus === "pausing" ? "Waiting for a safe pause…" : "Workflow running · View only"}</span>
+            {state.materials?.files.map((file, index) => (
+              <div className="text-xs text-muted-foreground" key={index}>Attach {file}</div>
+            ))}
+            {state.materials?.text && <div>{state.materials.text}</div>}
+          </div>
+          {state.materials?.text && (
+            <Button type="button" variant="outline" size="sm"
+              onClick={() => void navigator.clipboard.writeText(state.materials!.text).catch(reason => setError(String(reason)))}>
+              Copy text
+            </Button>
+          )}
           <Button type="button" size="sm" disabled={state.runStatus === "pausing"}
             onClick={() => void (state.runStatus === "waiting_manual" ? resumeRun : pauseRun)(state.runId!)
               .catch(reason => setError(String(reason)))}>

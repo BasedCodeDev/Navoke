@@ -52,7 +52,7 @@ The trusted shell adds a runtime key in the main process to local API requests, 
 
 Declare both `browser.profile` and `browser.integrated` for the browser choice in profile-based forms. Check `sdk.browser.supportsIntegratedTabs` before requesting the integrated backend on older installations. Set `exclusiveIntegrated` for workflows that require one run per workflow ID in the shared session. This rejects a second active acquisition. Supply `runId` and the run abort signal for ownership and cleanup. Use the normal workflow manual wait to unlock interaction.
 
-Install the Playwright download listener before clicking export. Each automated tab accepts one expected transfer at a time, with a ten-minute completion deadline and optional `maxDownloadBytes`. Plugins validate and register outputs. Keep the separate Playwright runtime for standalone workflows and Model Renderer. Existing extension workflows still require the extension.
+Install the Playwright download listener before clicking export. Each automated tab accepts one expected transfer at a time, with a ten-minute completion deadline and optional `maxDownloadBytes`. Plugins validate and register outputs. Keep the separate Playwright runtime for standalone workflows and versions of Model Renderer before 0.2.0. See [the migration notes](chromium-plugins.md). Existing extension workflows still require the extension.
 
 ## Evidence before live authentication
 

@@ -6,6 +6,19 @@ import type { RuntimePaths } from "../runtime/types";
 import { launchPersistentProfile } from "./browserHarness";
 import { sleep } from "../utils/sleep";
 
+export interface ManualTab {
+  show(materials: { text: string; files: string[] }): void;
+  chooseImage(): Promise<string | undefined>;
+  close(): Promise<void>;
+}
+
+export interface ManualTabOptions {
+  workflowId: string;
+  runId: string;
+  url: string;
+  signal: AbortSignal;
+}
+
 export interface ManagedPageOptions {
   exclusiveIntegrated?: boolean;
   maxDownloadBytes?: number;
@@ -67,6 +80,13 @@ export class ManagedBrowserManager {
   private readonly profiles = new Map<string, ProfileState>();
   private readonly pages = new Map<string, ManagedPage>();
   private lifecycle: Promise<unknown> = Promise.resolve();
+
+  manual?: (options: ManualTabOptions) => Promise<ManualTab>;
+
+  async openManualTab(options: ManualTabOptions): Promise<ManualTab> {
+    if (!this.manual) throw new Error("Open Navoke desktop to interact with a workflow tab.");
+    return this.manual(options);
+  }
 
   integrated?: (options: ManagedPageOptions) => Promise<ManagedPage>;
 

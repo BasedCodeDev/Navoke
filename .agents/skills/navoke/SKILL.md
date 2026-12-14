@@ -97,13 +97,13 @@ Use `--name <name>` when a human-readable run name helps identify the output in 
 
 For `navoke.chatgpt.extension-image-prompt`, build CLI JSON with a single non-empty `prompt` string. For `navoke.chatgpt.extension-image-prompt-transform`, build CLI JSON with one source image path in `image` plus a single non-empty `prompt` string.
 
-Current extension-backed workflows use `extensionTab`, not the older `chatGptTab` field name. Include `extensionTab` when you need an explicit tab mode or stable routing token. Omitted `extensionTab` defaults to a routed new ChatGPT window.
+ChatGPT plugin 0.2.0 retains the workflow IDs. Its default `"mode": "manual"` opens a shared-session tab in Navoke. Let the user sign in, attach the listed files, send the displayed text and save each image. Resume opens an image picker. Never automate ChatGPT output collection. Only use `"mode": "api"` for authorized, separately billed Images API requests. Use the Navoke process environment for OPENAI_API_KEY. Never put credentials in run inputs. Older plugins with extension routing still use `extensionTab`.
 
 ```json
 {
   "image": "C:\\path\\to\\source.png",
   "prompt": "Use the attached source image and generate the requested variation.",
-  "extensionTab": { "mode": "new", "routingToken": "replace-with-a-stable-routing-token" }
+  "mode": "manual"
 }
 ```
 
@@ -124,7 +124,7 @@ For `navoke.chatgpt.extension-image-sequence`, build CLI JSON with one `sourceIm
     "Change the perspective to back view. Do not change the character.",
     "Change the perspective to side view. Do not change the character."
   ],
-  "extensionTab": { "mode": "new", "routingToken": "replace-with-a-stable-routing-token" }
+  "mode": "manual"
 }
 ```
 

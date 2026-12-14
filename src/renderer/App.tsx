@@ -380,8 +380,9 @@ export default function App(): JSX.Element {
     return () => window.clearTimeout(timeout);
   }, [hasProject]);
 
-  const needsExtension = workflowsQuery.data?.some(item =>
-    workflowHasCapability(item, "extension.tabRouting") || workflowHasCapability(item, "extension.focusTarget"));
+  const needsExtension = pluginsQuery.data?.plugins.some(plugin => plugin.capabilities.includes("extension.browser")) ||
+    workflowsQuery.data?.some(item =>
+      workflowHasCapability(item, "extension.tabRouting") || workflowHasCapability(item, "extension.focusTarget"));
   useEffect(() => {
     if (!needsExtension) return;
     const action = browserExtensionFirstRunAction({
@@ -1142,7 +1143,7 @@ export default function App(): JSX.Element {
               plugins={plugins}
               workflows={workflows}
               rootDir={pluginsQuery.data?.rootDir ?? configQuery.data?.pluginRootDir ?? ""}
-              browserConnection={browserConnection}
+              browserConnection={needsExtension ? browserConnection : undefined}
               hasProject={hasProject}
               isLoading={pluginsQuery.isLoading}
               key={apiBaseUrl}
@@ -1212,7 +1213,7 @@ export default function App(): JSX.Element {
 
       {libraryToast ? <LibraryToast message={libraryToast.message} /> : null}
 
-      <LocalRuntimeFooter config={configQuery.data} system={systemQuery.data} />
+      <LocalRuntimeFooter needsExtension={needsExtension} config={configQuery.data} system={systemQuery.data} />
 
       {!showLanding && newRunModalMode ? (
         <NewRunModal title={newRunModalTitle} description={newRunModalDescription} onClose={closeNewRunModal}>
@@ -1646,7 +1647,7 @@ function AppWindowControls(): JSX.Element | null {
   );
 }
 
-function LocalRuntimeFooter({ config, system }: { config?: NavokeConfig; system?: SystemInfo }): JSX.Element {
+function LocalRuntimeFooter({ config, system, needsExtension }: { needsExtension?: boolean; config?: NavokeConfig; system?: SystemInfo }): JSX.Element {
   return (
     <footer className="shrink-0 overflow-hidden border-t border-border bg-card/90 px-5 py-1 text-[10px] leading-4 text-muted-foreground">
       <div className="mx-auto flex max-w-[1500px] min-w-0 items-center gap-3 overflow-hidden">
@@ -1655,10 +1656,10 @@ function LocalRuntimeFooter({ config, system }: { config?: NavokeConfig; system?
         <span className="min-w-0 flex-1 truncate">Data: {config?.dataDir || "Choose a project to create .navoke data"}</span>
         <span className="shrink-0 truncate">API: {config?.apiBaseUrl || "Not running"}</span>
         <span className="shrink-0 truncate">Plugins: {system?.plugins?.installed ?? 0}</span>
-        <span className="shrink-0">
+        {needsExtension && <span className="shrink-0">
           Extension tabs: {system?.extension.connectedClients.length ?? 0}; compatible: {system?.extension.compatible ?? 0}; controllers:{" "}
           {system?.extension.compatibleControllers ?? 0}
-        </span>
+        </span>}
       </div>
     </footer>
   );
@@ -1741,7 +1742,7 @@ function PluginPanel({
   plugins: InstalledPluginRecord[];
   workflows: WorkflowSummary[];
   rootDir: string;
-  browserConnection: BrowserExtensionConnection;
+  browserConnection?: BrowserExtensionConnection;
   hasProject: boolean;
   isLoading: boolean;
   onBrowserExtensionSetup(): void;
@@ -1796,7 +1797,7 @@ function PluginPanel({
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <Button
+            {browserConnection && <Button
               type="button"
               variant="outline"
               size="sm"
@@ -1805,7 +1806,7 @@ function PluginPanel({
             >
               <FolderOpen className="h-4 w-4" />
               Browser extension{browserConnection === "connected" ? " · Connected" : " · Set up"}
-            </Button>
+            </Button>}
             <Button type="button" variant="outline" size="sm" onClick={refreshPlugins} disabled={busy}>
               <RefreshCcw className="h-4 w-4" />
               Refresh

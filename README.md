@@ -12,6 +12,7 @@ Navoke is a local Electron app for running workflows. Plugins can automate brows
 - Local API server with SSE progress events.
 - SQLite-compatible local metadata store via `sql.js`.
 - SQLite-backed local workflow runner.
+- Integrated Chromium for shared sign-in, manual workflow tabs and isolated local rendering. See [plugin migration and validation](Docs/chromium-plugins.md).
 - Playwright browser harness with persistent profiles, traces, screenshots, uploads, downloads, and manual-resume checkpoints.
 - Code-first workflow registry with Playwright workflows and generic browser-extension-backed plugin workflows using configurable selectors.
 
@@ -51,7 +52,7 @@ export NAVOKE_USER_DATA_DIR="$PWD/tmp/navoke-profile"
 mise exec node@22.23.5 -- npm start
 ```
 
-For plugins that use Playwright, run `npx playwright install chromium` in the checkout.
+For plugins launching separate Playwright browsers, run `npx playwright install chromium` in the checkout.
 
 Choose an empty project folder. To check the running app, open **Agent Setup**, install the CLI launcher and follow any PATH instructions it displays. Open a fresh terminal and run `navoke status`. To check project reopening, close Navoke and repeat the launch command in the original terminal so it uses the same profile.
 
@@ -61,7 +62,7 @@ For troubleshooting, `npm run start:core` starts Navoke with `--no-workflow-plug
 
 [Download Navoke v0.2.0 for Windows x64](https://github.com/BasedCodeDev/Navoke/releases/download/v0.2.0/Navoke-Setup-0.2.0-x64.exe) or [view release notes and checksum](https://github.com/BasedCodeDev/Navoke/releases/tag/v0.2.0). The installer is unsigned, so Windows SmartScreen may ask you to confirm that you want to run it. The installer includes the Chromium runtime used by Playwright workflows. Install workflow plugins separately.
 
-After opening a project, Navoke offers **Browser Extension Setup** on first run. You can reopen it from **Plugins → Browser extension**. In the intended Chrome profile, open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select the bundled folder shown by Navoke.
+When an installed plugin requires the extension, Navoke offers **Browser Extension Setup**. You can reopen it from **Plugins → Browser extension**. In the intended Chrome profile, open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select the bundled folder shown by Navoke.
 
 Build the x64 installer locally with:
 
@@ -230,7 +231,9 @@ For workflow input, create a JSON file that matches the selected workflow's sche
 }
 ```
 
-For one-off ChatGPT image generation, `navoke.chatgpt.extension-image-prompt` accepts only `prompt`, while `navoke.chatgpt.extension-image-prompt-transform` accepts one source image path in `image` plus `prompt`:
+ChatGPT plugin 0.2.0 retains the workflow IDs. Its default `"mode": "manual"` opens a shared-session tab in Navoke. Let the user sign in, attach the listed files, send the displayed text and save each image. Resume opens an image picker. Never automate ChatGPT output collection. Only use `"mode": "api"` for authorized, separately billed Images API requests. Use the Navoke process environment for OPENAI_API_KEY. Never put credentials in run inputs. Older plugins with extension routing still use `extensionTab`.
+
+For one-off ChatGPT image generation, `navoke.chatgpt.extension-image-prompt` requires `prompt`, while `navoke.chatgpt.extension-image-prompt-transform` accepts one source image path in `image` plus `prompt`:
 
 #### Linux
 
@@ -238,7 +241,7 @@ For one-off ChatGPT image generation, `navoke.chatgpt.extension-image-prompt` ac
 {
   "image": "/path/to/source.png",
   "prompt": "Use the attached source image and generate the requested variation.",
-  "extensionTab": { "mode": "new", "routingToken": "replace-with-a-stable-routing-token" }
+  "mode": "manual"
 }
 ```
 
@@ -248,7 +251,7 @@ For one-off ChatGPT image generation, `navoke.chatgpt.extension-image-prompt` ac
 {
   "image": "C:\\path\\to\\source.png",
   "prompt": "Use the attached source image and generate the requested variation.",
-  "extensionTab": { "mode": "new", "routingToken": "replace-with-a-stable-routing-token" }
+  "mode": "manual"
 }
 ```
 
@@ -267,7 +270,7 @@ For `navoke.chatgpt.extension-image-sequence`, the CLI input should treat `maste
     "Change the perspective to back view. Do not change the character.",
     "Change the perspective to side view. Do not change the character."
   ],
-  "extensionTab": { "mode": "new", "routingToken": "replace-with-a-stable-routing-token" }
+  "mode": "manual"
 }
 ```
 
@@ -282,7 +285,7 @@ For `navoke.chatgpt.extension-image-sequence`, the CLI input should treat `maste
     "Change the perspective to back view. Do not change the character.",
     "Change the perspective to side view. Do not change the character."
   ],
-  "extensionTab": { "mode": "new", "routingToken": "replace-with-a-stable-routing-token" }
+  "mode": "manual"
 }
 ```
 
