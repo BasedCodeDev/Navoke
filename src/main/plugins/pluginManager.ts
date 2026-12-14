@@ -10,11 +10,11 @@ import { createWorkflowSdk, type WorkflowSdk } from "../workflowSdk";
 import {
   PLUGIN_MANIFEST_FILE,
   RETIRED_BROWSER_MESSAGE,
-  WORKFLOW_PLUGIN_API_VERSION,
+  supportsPluginApi,
   type InstalledPluginRecord,
   type PluginInstallResult,
   type PluginManifest,
-  pluginManifestSchema
+  parsePluginManifest
 } from "./types";
 
 interface LoadedPluginVersion {
@@ -347,12 +347,12 @@ export class PluginManager {
       entrypointPath,
       workflows: manifest.workflows,
       capabilities: manifest.capabilities,
-      status: manifest.pluginApiVersion === WORKFLOW_PLUGIN_API_VERSION ? "loaded" : "incompatible",
+      status: supportsPluginApi(manifest.pluginApiVersion) ? "loaded" : "incompatible",
       loadedAt,
       error:
-        manifest.pluginApiVersion === WORKFLOW_PLUGIN_API_VERSION
+        supportsPluginApi(manifest.pluginApiVersion)
           ? null
-          : `Plugin API ${manifest.pluginApiVersion} is not compatible with app plugin API ${WORKFLOW_PLUGIN_API_VERSION}.`
+          : `Plugin API ${manifest.pluginApiVersion} is incompatible. Upgrade Navoke or install a compatible plugin.`
     };
 
     if (baseRecord.status === "incompatible") {
@@ -390,7 +390,7 @@ export class PluginManager {
 
 function readPluginManifest(manifestPath: string): PluginManifest {
   const raw = JSON.parse(fs.readFileSync(manifestPath, "utf8")) as unknown;
-  return pluginManifestSchema.parse(raw);
+  return parsePluginManifest(raw);
 }
 
 async function loadWorkflowDefinitions(entrypointPath: string, sdk: WorkflowSdk): Promise<WorkflowDefinition[]> {

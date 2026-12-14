@@ -26,7 +26,7 @@ describe("PluginManager", () => {
     await expect(manager.installFromPath(source)).rejects.toThrow(/Install an updated plugin/);
     fs.cpSync(source, path.join(manager.rootDir, manifest.id, manifest.version), { recursive: true });
     await manager.reload();
-    expect(manager.listPlugins()[0].error).toContain("Install an updated plugin");
+    expect(manager.listPlugins()[0].error).toMatch(/^This plugin requires the retired Chrome extension\. Install an updated plugin/);
     expect(manager.listWorkflowRegistrations()).toHaveLength(0);
     await manager.installFromPath(createPluginSource(manifest.id, "0.2.0", "vendor.example.workflow"));
     expect(manager.listWorkflowRegistrations()[0].plugin.version).toBe("0.2.0");
@@ -39,7 +39,7 @@ describe("PluginManager", () => {
     fs.writeFileSync(entry, fs.readFileSync(entry, "utf8").replace("inputFields: []", 'inputFields: [], uiCapabilities: ["extension.tabRouting"]'));
     fs.cpSync(source, path.join(manager.rootDir, "vendor.example", "0.1.0"), { recursive: true });
     await manager.reload();
-    expect(manager.listPlugins()[0].error).toContain("Install an updated plugin");
+    expect(manager.listPlugins()[0].error).toMatch(/^This plugin requires the retired Chrome extension\. Install an updated plugin/);
     expect(manager.listWorkflowRegistrations()).toHaveLength(0);
   });
 
@@ -95,6 +95,17 @@ describe("PluginManager", () => {
     expect(restart.listPlugins()[0]).toMatchObject({ version: "0.5.4", previousVersion: "0.5.3" });
     await restart.rollback("vendor.example");
     expect(restart.listPlugins()[0].version).toBe("0.5.3");
+  });
+
+  it("upgrades a compatible API 1 workflow to API 2 and can roll back", async () => {
+    const manager = new PluginManager(tempDir("navoke-api-upgrade-"));
+    const id = "vendor.example";
+    await manager.installFromPath(createPluginSource(id, "0.1.0", id + ".workflow", { pluginApiVersion: "1" }));
+    expect(manager.listWorkflowRegistrations()[0].plugin.apiVersion).toBe("1");
+    await manager.installFromPath(createPluginSource(id, "0.2.0", id + ".workflow"));
+    expect(manager.listWorkflowRegistrations()[0].plugin.apiVersion).toBe("2");
+    await manager.rollback(id);
+    expect(manager.listWorkflowRegistrations()[0].plugin.apiVersion).toBe("1");
   });
 
   it("keeps incompatible plugins installed but does not register their workflows", async () => {

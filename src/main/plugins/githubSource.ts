@@ -4,7 +4,7 @@ import path from "node:path";
 import type { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { fromBuffer, type Entry, type ZipFile } from "yauzl";
-import { PLUGIN_MANIFEST_FILE, WORKFLOW_PLUGIN_API_VERSION, pluginManifestSchema } from "./types";
+import { PLUGIN_MANIFEST_FILE, supportsPluginApi, parsePluginManifest } from "./types";
 
 const semver: {
   valid(version: string): string | null;
@@ -39,11 +39,11 @@ export async function downloadGithubPlugin(url: string, destination: string) {
   if (!(await fs.stat(manifestPath).catch(() => null))?.isFile()) {
     throw new Error("The repository must contain plugin.json at its root.");
   }
-  const manifest = pluginManifestSchema.parse(JSON.parse(await fs.readFile(manifestPath, "utf8")));
+  const manifest = parsePluginManifest(JSON.parse(await fs.readFile(manifestPath, "utf8")));
   validateSegment(manifest.id);
   if (!semver.valid(manifest.version)) throw new Error("plugin.json must specify a semantic version.");
-  if (manifest.pluginApiVersion !== WORKFLOW_PLUGIN_API_VERSION) {
-    throw new Error(`Incompatible plugin API version. Expected ${WORKFLOW_PLUGIN_API_VERSION}.`);
+  if (!supportsPluginApi(manifest.pluginApiVersion)) {
+    throw new Error(`Incompatible plugin API version. Upgrade Navoke or select a compatible plugin.`);
   }
 
   const entrypoint = manifest.entrypoint.replace(/^\.\//, "").split("/");
