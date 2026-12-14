@@ -1,6 +1,12 @@
 import { contextBridge, ipcRenderer } from "electron";
 
 contextBridge.exposeInMainWorld("navoke", {
+  browserCommand: (command: unknown) => ipcRenderer.invoke("browser:command", command),
+  onBrowserState: (callback: (state: unknown) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, state: unknown) => callback(state);
+    ipcRenderer.on("browser:state", listener);
+    return () => { ipcRenderer.removeListener("browser:state", listener); };
+  },
   getConfig: () => ipcRenderer.invoke("app:get-config"),
   getAgentSetupStatus: () => ipcRenderer.invoke("agent-setup:get-status"),
   installAgentSetup: (targets: Array<"codex" | "claude">) => ipcRenderer.invoke("agent-setup:install", { targets }),

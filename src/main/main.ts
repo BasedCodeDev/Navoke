@@ -1,3 +1,4 @@
+import { installIntegratedBrowser } from "./automation/integratedBrowser";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -397,6 +398,7 @@ function createWindow(): BrowserWindow {
     }
   });
   mainWindow = window;
+  installIntegratedBrowser(window);
 
   const devServerUrl = process.env.VITE_DEV_SERVER_URL;
   if (devServerUrl) {

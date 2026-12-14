@@ -1,3 +1,4 @@
+import { BrowserPanel } from "./components/BrowserPanel";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -271,7 +272,7 @@ export default function App(): JSX.Element {
   const [browserSetupPromptHandled, setBrowserSetupPromptHandled] = useState(false);
   const [browserSetupGraceElapsed, setBrowserSetupGraceElapsed] = useState(false);
   const [selectedWorkflowId, setSelectedWorkflowId] = useState("");
-  const [workspaceView, setWorkspaceView] = useState<"runs" | "lab" | "plugins">("runs");
+  const [workspaceView, setWorkspaceView] = useState<"runs" | "lab" | "plugins" | "browser">("runs");
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [workflowValues, setWorkflowValues] = useState<WorkflowFormValues>({});
@@ -1054,6 +1055,16 @@ export default function App(): JSX.Element {
               >
                 Workflow Lab
               </button>
+              <button
+                type="button"
+                onClick={() => setWorkspaceView("browser")}
+                className={cn(
+                  "rounded px-3 py-1.5 text-sm font-medium transition",
+                  workspaceView === "browser" ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                Browser
+              </button>
             </div>
             <div className="flex items-center gap-2">
               {workspaceView === "runs" ? (
@@ -1064,6 +1075,11 @@ export default function App(): JSX.Element {
               ) : null}
             </div>
           </div>
+
+          {workspaceView === "browser" && (
+            <BrowserPanel covered={Boolean(libraryDrawerOpen || newRunModalMode || selectedRunId || deleteRunCandidate ||
+              actionError || agentSetupOpen || browserSetupOpen || themePickerOpen)} />
+          )}
 
           <div className={workspaceView === "lab" ? "min-h-0 flex-1 overflow-hidden" : "hidden"}>
             <WorkflowLabPanel

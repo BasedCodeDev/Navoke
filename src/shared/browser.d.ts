@@ -1,0 +1,16 @@
+export type BrowserCommand =
+  | { type: "state" | "new" | "back" | "forward" | "reload" | "stop" | "clear" }
+  | { type: "navigate"; address: string }
+  | { type: "activate" | "close"; id: number }
+  | { type: "layout"; bounds: { x: number; y: number; width: number; height: number } | null };
+
+export interface BrowserState {
+  tabs: Array<{ id: number; title: string }>;
+  active: number;
+  url: string;
+  loading: boolean;
+  back: boolean;
+  forward: boolean;
+  message: string;
+  clearing: boolean;
+}
