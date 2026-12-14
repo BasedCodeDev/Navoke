@@ -14,7 +14,7 @@ Navoke is a local Electron app for running workflows. Plugins can automate brows
 - SQLite-backed local workflow runner.
 - Integrated Chromium for shared sign-in, manual workflow tabs and isolated local rendering. See [plugin migration and validation](Docs/chromium-plugins.md).
 - Playwright browser harness with persistent profiles, traces, screenshots, uploads, downloads, and manual-resume checkpoints.
-- Code-first workflow registry with Playwright workflows and generic browser-extension-backed plugin workflows using configurable selectors.
+- Code-first plugins with shared-session tabs, guided manual steps and managed Playwright support.
 
 ## Run
 
@@ -62,7 +62,7 @@ For troubleshooting, `npm run start:core` starts Navoke with `--no-workflow-plug
 
 [Download Navoke v0.2.0 for Windows x64](https://github.com/BasedCodeDev/Navoke/releases/download/v0.2.0/Navoke-Setup-0.2.0-x64.exe) or [view release notes and checksum](https://github.com/BasedCodeDev/Navoke/releases/tag/v0.2.0). The installer is unsigned, so Windows SmartScreen may ask you to confirm that you want to run it. The installer includes the Chromium runtime used by Playwright workflows. Install workflow plugins separately.
 
-When an installed plugin requires the extension, Navoke offers **Browser Extension Setup**. You can reopen it from **Plugins → Browser extension**. In the intended Chrome profile, open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select the bundled folder shown by Navoke.
+The Chrome extension has been retired. Upgrade affected plugins under **Plugins** before creating runs. Existing history and artifacts remain accessible. Navoke does not change your Chrome installation.
 
 Build the x64 installer locally with:
 
@@ -231,7 +231,7 @@ For workflow input, create a JSON file that matches the selected workflow's sche
 }
 ```
 
-ChatGPT plugin 0.2.0 retains the workflow IDs. Its default `"mode": "manual"` opens a shared-session tab in Navoke. Let the user sign in, attach the listed files, send the displayed text and save each image. Resume opens an image picker. Never automate ChatGPT output collection. Only use `"mode": "api"` for authorized, separately billed Images API requests. Use the Navoke process environment for OPENAI_API_KEY. Never put credentials in run inputs. Older plugins with extension routing still use `extensionTab`.
+ChatGPT plugin 0.2.0 retains the workflow IDs. Its default `"mode": "manual"` opens a shared-session tab in Navoke. Let the user sign in, attach the listed files, send the displayed text and save each image. Resume opens an image picker. Never automate ChatGPT output collection. Only use `"mode": "api"` for authorized, separately billed Images API requests. Use the Navoke process environment for OPENAI_API_KEY. Never put credentials in run inputs.
 
 For one-off ChatGPT image generation, `navoke.chatgpt.extension-image-prompt` requires `prompt`, while `navoke.chatgpt.extension-image-prompt-transform` accepts one source image path in `image` plus `prompt`:
 
@@ -341,32 +341,13 @@ navoke --project <project-dir> watch <runId>
 navoke --project <project-dir> get <runId>
 ```
 
-Use Workflow Lab or the run trace to inspect the exact failed page state, update plugin defaults and tests, reload the installed plugin, then rerun until the workflow produces the intended artifact. Account-session work can use the generic Chrome extension described below rather than Playwright.
+For permitted automation, inspect the failed state in Workflow Lab or a run trace, correct the plugin and verify its output. Start new browser plugins on integrated Chromium.
 
 ## Adding Workflows
 
-See `AGENTS.md` for the workflow authoring contract, registration steps, artifact rules, extension bridge pattern, and verification checklist.
+See `AGENTS.md` for the authoring contract and [browser plugin guidance](Docs/chromium-plugins.md) for SDK choices.
 
-## Browser Controller Extension
-
-For workflows that need the user's normal Chrome account session, use **Browser Extension Setup** in Navoke to load the companion extension into that Chrome profile:
-
-1. Start Navoke and open a project. For source development, use the command in [Run](#run).
-2. Open **Browser Extension Setup** from the first-run prompt or Plugins view.
-3. In the intended Chrome profile, open `chrome://extensions` and enable **Developer mode**.
-4. Click **Load unpacked** and select the folder shown by Navoke (`extension` when running from source).
-5. Check that a compatible controller and the intended site tabs report to Navoke.
-6. Choose a workflow that declares the generic browser-extension capability.
-
-The extension is site-agnostic. Plugins own target URLs, selectors, waits, upload sequencing, extraction rules, and manual-action handling, then drive the page through generic browser commands.
-
-The extension connects to `http://127.0.0.1:39201`. If Navoke falls back to another API port, the extension cannot connect. Free port `39201` and restart Navoke; the extension popup does not currently offer an API URL setting.
-
-After a Navoke update, reload the unpacked extension in Chrome. Extension 0.1.12 reinjects its content script into already-open HTTP tabs; refresh a tab only if it still reports stale. Browser Extension Setup shows the bundled and reporting extension versions. A missing controller report means Navoke has not heard from the extension; it cannot tell whether Chrome has installed it in another profile.
-
-This extension does not bypass human verification. If a site asks you to verify, complete that manually in the same Chrome tab and retry or resume the workflow.
-
-### Integrated browser preview
+## Integrated browser
 
 Open a project, choose **Browser**, enter a trusted HTTPS address and sign in on the site. Use **+** for another tab. Switch to Runs and back to return to the same page. For compatible browser-profile workflows, select **Use the integrated browser** to run in a dedicated visible tab with the same sign-in. Other profiles retain their original backends. See the [Hunyuan integration notes](Docs/integrated-browser-hunyuan.md).
 

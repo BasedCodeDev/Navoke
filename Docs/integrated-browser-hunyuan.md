@@ -46,13 +46,13 @@ The adapter maps downloads from that tab alone into Playwright's temporary downl
 
 The 0.5.3 recovery input used in the historical proof cannot safely be replayed. Version 0.5.4 accepts a continuation only when a matching one-use record exists in the project, the references and profile match, and the user verifies the original asset and its history. Consult the Hunyuan repository for exact inputs. Resubmitting a run starts at the beginning and may spend credits. Cancellation ends local automation and cannot retract a remote request.
 
-The trusted shell adds a runtime key in the main process to local API requests, including images and event streams. Native CLI clients remain trusted local processes. Extension access is scoped to bridge routes and staged files. Only install trusted plugins. Installed plugins execute locally with privileges and shared browser access. Keep credentials out of workflow inputs and Lab actions. Authentication detection and masking reduce diagnostic exposure but cannot guarantee every site's private content is hidden.
+The trusted shell adds a runtime key in the main process to local API requests, including images and event streams. Native CLI clients remain trusted local processes. Only install trusted plugins. Installed plugins execute locally with privileges and shared browser access. Keep credentials out of workflow inputs and Lab actions. Authentication detection and masking reduce diagnostic exposure but cannot guarantee every site's private content is hidden.
 
 ### SDK compatibility
 
 Declare both `browser.profile` and `browser.integrated` for the browser choice in profile-based forms. Check `sdk.browser.supportsIntegratedTabs` before requesting the integrated backend on older installations. Set `exclusiveIntegrated` for workflows that require one run per workflow ID in the shared session. This rejects a second active acquisition. Supply `runId` and the run abort signal for ownership and cleanup. Use the normal workflow manual wait to unlock interaction.
 
-Install the Playwright download listener before clicking export. Each automated tab accepts one expected transfer at a time, with a ten-minute completion deadline and optional `maxDownloadBytes`. Plugins validate and register outputs. Keep the separate Playwright runtime for standalone workflows and versions of Model Renderer before 0.2.0. See [the migration notes](chromium-plugins.md). Existing extension workflows still require the extension.
+Install the Playwright download listener before clicking export. Each automated tab accepts one expected transfer at a time, with a ten-minute completion deadline and optional `maxDownloadBytes`. Plugins validate and register outputs. Keep the separate Playwright runtime for standalone workflows and versions of Model Renderer before 0.2.0. See [the migration notes](chromium-plugins.md).
 
 ## Evidence before live authentication
 

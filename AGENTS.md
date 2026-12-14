@@ -4,12 +4,11 @@ This repo is a local Electron app for browser-based automation workflows. New au
 
 ## Architecture
 
-- Electron main process owns the local API server, SQLite-compatible metadata store, workflow runner, Playwright harness, and Chrome extension bridge.
+- Electron main owns the local API, storage, workflow runner, integrated Chromium and managed Playwright profiles.
 - React renderer displays workflow forms, run progress, events, and artifacts.
 - Workflows live in `src/main/workflows`.
 - Shared workflow contracts live in `src/main/runtime/types.ts`.
 - Artifacts are files on disk registered through `ctx.addArtifact()`.
-- The unpacked Navoke browser controller extension lives in `extension` and communicates with Electron through `http://127.0.0.1:39201` by default.
 
 ## Adding a Workflow
 
@@ -66,7 +65,7 @@ export const exampleWorkflow: WorkflowDefinition<
 
 ## Workflow Contract
 
-- `manifest.id` must be stable and unique. Use a namespace like `chatgpt.extension-image-transform` or `hunyuan.image-to-model`.
+- Keep manifest IDs stable and namespaced, for example `provider.example`.
 - `manifest.title` is shown in the workflow dropdown.
 - `manifest.concurrency` limits concurrent runs of that workflow.
 - `inputSchema` is the source of truth for runtime validation.
@@ -84,7 +83,13 @@ export const exampleWorkflow: WorkflowDefinition<
 - Prefer artifact kinds already supported by the UI: `image`, `model`, `download`, `trace`, `screenshot`, `log`, `json`.
 - Return `artifactIds` in the workflow output for traceability.
 
-## Playwright Workflows
+## Integrated Chromium
+
+Default to integrated Chromium for new browser plugins. Use `sdk.browser.acquireManagedPage` with the integrated backend, run ID and abort signal for permitted automation. Attach to Workflow Lab for inspection. Close owned pages and detach in a finally block. Plugins own all service URLs, selectors, waits and submission checkpoints.
+
+Use `sdk.browser.openManualTab` for user-driven steps and `sdk.browser.evaluateLocalPage` for isolated local rendering. Use direct file input and expected download events, validate files and register artifacts. See [browser plugin guidance](Docs/chromium-plugins.md).
+
+## Managed Playwright Workflows
 
 Use Playwright workflows for sites where a separate automation browser is acceptable.
 
@@ -96,20 +101,9 @@ Use Playwright workflows for sites where a separate automation browser is accept
 - Prefer locators, visible text, download events, DOM state, and bounded polling over fixed sleeps.
 - Do not bypass human verification, CAPTCHA, bot checks, or site access controls. Pause the workflow and ask the user to complete them.
 
-## Chrome Extension Workflows
-
-Use the Chrome extension path when the workflow must run inside the user's normal browser account session.
-
-- Use `src/main/extension/extensionBridge.ts` for queued generic browser commands.
-- The extension polls `/api/extension/commands/next`, fetches staged files from `/api/extension/files/:fileId`, then posts command completion or failure back to the app.
-- Plugins own target-site URLs, selectors, waits, and sequencing. They should drive the browser through `sdk.extension.browser` commands instead of adding site logic to the extension.
-- Extension scripts are plain JavaScript under `extension`; run `node --check` on changed files.
-- Keep selectors configurable in plugin code where the target UI may change.
-- Never add logic intended to evade human verification. If the site asks for verification, report it and let the user handle it manually in the normal browser tab.
-
 ## Workflow Lab
 
-Detailed Workflow Lab guidance lives in `.agents/skills/workflow-lab/SKILL.md`. Use that skill when inspecting pages, calibrating selectors, debugging extension-backed tab states, adding Lab actions, adding Lab wait conditions, or turning Lab observations into workflow code.
+Detailed Workflow Lab guidance lives in `.agents/skills/workflow-lab/SKILL.md`. Use that skill when inspecting pages, calibrating selectors, debugging integrated tab states, adding Lab actions, adding Lab wait conditions, or turning Lab observations into workflow code.
 
 For browser plugin workflows, pair Workflow Lab with the Navoke CLI skill. Run the installed plugin with real inputs, capture exact failures and trace artifacts through `navoke`, inspect the page state with Workflow Lab or trace snapshots, patch the plugin and tests, reload the installed plugin copy, and rerun until the intended artifact is produced. The durable loop is documented in `Docs/workflow-lab-navoke-cli-plugin-calibration.md`.
 
@@ -139,9 +133,7 @@ Run these before handing off changes:
 npm.cmd run typecheck
 npm.cmd test
 npm.cmd run build
-node --check extension\content.js
-node --check extension\popup.js
-node --check extension\background.js
+npx.cmd playwright test integrated-browser --workers=1
 ```
 
 When adding a workflow:

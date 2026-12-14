@@ -20,7 +20,11 @@ The [ChatGPT terms](https://openai.com/policies/terms-of-use/) restrict automate
 
 ## Compatibility and packaging
 
-The current ChatGPT and Model Renderer plugins make no extension or separate browser calls. The browser choice and prompts are capability driven. Retain the extension bridge, setup UI for plugins declaring it, and packaged extension for existing installations and Workflow Lab. Retain the Playwright library for the integrated tab transport and the separately installed Chromium binary for Hunyuan's fallback, standalone Lab and older plugins. The transport uses a private Playwright interface pinned to 1.59.1. Repeat the packaged tests before changing it. Model Renderer still uses Playwright in its development tests. Packaged Three.js build files and loaders remain necessary.
+New browser plugins should default to integrated Chromium. Workflow Lab uses the integrated session or an explicitly selected managed Playwright profile. Both use the same inspect, file input, action and wait code.
+
+The Chrome extension is retired. A plugin declaring the old capability is rejected before its entrypoint runs. Install a compatible plugin via Plugins. Older ChatGPT workflow IDs and manifest filenames remain stable for historical references. Old bundled files, Chrome settings and user-installed extensions are never consulted. This change does not edit personal Chrome profiles.
+
+Keep Playwright for integrated tab transport and standalone profiles. The separate Chromium binary still supports managed Lab sessions, named Hunyuan profiles and other standalone plugins. The transport uses a private Playwright interface pinned to 1.59.1. Repeat packaged tests before changing it. Model Renderer uses Playwright for independent tests and the app supplies Three.js at runtime.
 
 ## Linux verification
 
@@ -48,3 +52,11 @@ One Linux source-build comparison used the Navoke CLI, separate temporary projec
 The short idle sample after the last run was higher with Electron (1694 vs 1590 MiB). Only the app window remained. Bounds matched across versions for 22,992 expanded OBJ vertices and six FBX vertices. At 640 × 640 with X/Y rotations of 12°/25° and distance 3.2, the normalized OBJ image RMSE was 0.00348. Repeated OBJ PNGs were byte-identical within each backend. The old headless browser produced an empty FBX image on this host. Explicit SwiftShader fixed the independent Playwright test harness. Electron produced colored FBX output without a production override.
 
 The Linux unpacked package used cached Electron and browser distributions. Windows installation and GPU behavior, live ChatGPT login, billed API calls and long-duration memory behavior remain unverified. Release CI exercises the packaged desktop browser on Windows. These checks made no new paid requests.
+
+### Retirement checks
+
+The desktop build clears its generated main-process output before compiling so incremental packaging cannot carry an obsolete bridge forward. Windows release checks reject old resource directories and bridge modules in the application archive. The Linux unpacked build contained neither. The packaged browser tests verified that the retired status and heartbeat URLs return 404, the setup preload methods are absent and Lab starts in integrated mode. Plugin tests also exercised the Hunyuan inspection workflow and checked its screenshot.
+
+A separate Linux upgrade check opened copies of two pre-removal projects with no workflow plugins installed. The local API returned 13 completed runs and 46 artifacts. All outputs matched the original files byte for byte. The copied run-input manifests differed only by the expected relocation of project paths. All eight current first-party workflows then registered together.
+
+The remaining retirement-specific references are upgrade diagnostics, absence tests, distribution guards and migration history. Continuing to use historical workflow IDs does not require any legacy browser software. On a machine that still has the old add-on, the user can remove it independently through Chrome.

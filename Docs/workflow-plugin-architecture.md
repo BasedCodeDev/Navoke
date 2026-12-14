@@ -69,14 +69,14 @@ Resume and duplicate flows must check that the required workflow/plugin is avail
 
 ## SDK Boundary
 
-Workflow-facing APIs are exposed through a public workflow SDK module. New plugin workflows should use this SDK boundary instead of importing from `src/main/runtime`, `src/main/utils`, `src/main/automation`, or `src/main/extension`.
+Workflow-facing APIs are exposed through a public workflow SDK module. New plugin workflows should use this SDK boundary instead of importing from `src/main/runtime`, `src/main/utils`, `src/main/automation`.
 
 The SDK exposes:
 
 - workflow contract types
 - file/artifact helpers
 - browser automation helpers
-- extension capability handles
+- integrated Chromium by default for browser plugins, with manual tabs, automated pages and isolated local rendering via `sdk.browser`
 - common workflow errors
 - abort-aware sleep
 
