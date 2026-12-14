@@ -103,8 +103,54 @@ jobs:
             ${{ steps.package.outputs.checksum }}
           if-no-files-found: error
 
-  draft:
+  upgrade-windows:
     needs: release-windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/download-artifact@v4
+        with:
+          name: navoke-windows-${{ github.sha }}
+          path: release
+      - run: npm ci --ignore-scripts
+      - name: Verify installer hashes and upgrade an existing 0.2.0 project
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $name = "Navoke-Setup-$version-x64.exe"
+          $candidate = Join-Path $PWD "release/$name"
+          $hash = (Get-FileHash -Algorithm SHA256 $candidate).Hash.ToLowerInvariant()
+          if ((Get-Content "$candidate.sha256" -Raw).TrimEnd() -cne "$hash  $name") {
+            throw "Downloaded installer checksum mismatch."
+          }
+          Write-Host "Verified $name SHA256 $hash"
+          $previous = Join-Path $env:RUNNER_TEMP 'Navoke-Setup-0.2.0-x64.exe'
+          Invoke-WebRequest 'https://github.com/BasedCodeDev/Navoke/releases/download/v0.2.0/Navoke-Setup-0.2.0-x64.exe' -OutFile $previous
+          if ((Get-FileHash -Algorithm SHA256 $previous).Hash -ne '6a0e2dec2823c84ba15e73e6cbef1036e284eccc98e6740a1ccbde087539b14b') {
+            throw "Unexpected 0.2.0 installer."
+          }
+          $dir = Join-Path $env:RUNNER_TEMP 'NavokeUpgrade'
+          $data = Join-Path $env:RUNNER_TEMP 'UpgradeData'
+          foreach ($phase in 'seed', 'verify') {
+            $installer = if ($phase -eq 'seed') { $previous } else { $candidate }
+            $process = Start-Process -FilePath $installer -ArgumentList '/S', "/D=$dir" -Wait -PassThru
+            if ($process.ExitCode -ne 0) { throw "$phase installer exited with $($process.ExitCode)." }
+            if ((Test-Path "$dir/resources/extension") -ne ($phase -eq 'seed')) {
+              throw "Unexpected extension resources after $phase."
+            }
+            node scripts/check-windows-upgrade.cjs $phase "$dir/Navoke.exe" $data
+            if ($LASTEXITCODE -ne 0) { throw "Upgrade check failed during $phase." }
+          }
+
+  draft:
+    needs: upgrade-windows
     if: github.event_name == 'push'
     permissions:
       contents: write
