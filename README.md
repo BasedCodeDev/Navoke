@@ -138,6 +138,8 @@ npm run build:site
 npm run preview:site
 ```
 
+For a working local draft before Linux assets are public, run `npm run preview:linux` with the matching installer and checksum in `release/`. Open [the review site](http://127.0.0.1:4175/#download). This command verifies the installer and serves both Linux files locally, keeping Windows links on GitHub. The separate Pages build still uses versioned GitHub URLs for both platforms.
+
 To check both download sections and plugin navigation in Chromium at desktop and phone sizes, run `npm run test:site` with Playwright Chromium installed. If you used `npm run prepare:browser`, set `PLAYWRIGHT_BROWSERS_PATH=.playwright-browsers` for this check. The check validates the links locally without fetching release files.
 
 GitHub Actions deploys the production build to GitHub Pages from `main`. To publish at `navoke.basedcode.dev`:

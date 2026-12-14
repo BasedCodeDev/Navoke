@@ -38,6 +38,7 @@
     "test:watch": "vitest",
     "pretest:e2e": "npm run build",
     "test:e2e": "playwright test",
+    "preview:linux": "node scripts/preview-linux.mjs",
     "preview:site": "vite preview --config website/vite.config.ts --host 127.0.0.1 --port 4174 --strictPort"
   },
   "dependencies": {
