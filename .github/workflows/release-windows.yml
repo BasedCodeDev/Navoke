@@ -77,6 +77,10 @@ jobs:
           }
 
           node scripts/smoke-windows-package.cjs $executable
+          if ($LASTEXITCODE -ne 0) { throw "Packaged smoke test failed." }
+          $env:NAVOKE_TEST_EXECUTABLE = $executable
+          npx playwright test integrated-browser --workers=1
+          if ($LASTEXITCODE -ne 0) { throw "Packaged browser tests failed." }
 
           $checksumPath = "$($installer[0].FullName).sha256"
           $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $installer[0].FullName).Hash.ToLowerInvariant()

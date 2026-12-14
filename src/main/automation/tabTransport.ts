@@ -20,7 +20,8 @@ class TabTransport {
   private readonly downloads = new Set<DownloadItem>();
   private closed = false;
 
-  constructor(private readonly page: WebContents, private readonly targetId: string, private readonly session = page.session) {
+  constructor(private readonly page: WebContents, private readonly targetId: string, private readonly expected: () => boolean,
+    private readonly maxBytes: number, private readonly session = page.session) {
     page.debugger.on("message", this.message);
     page.debugger.once("detach", this.close);
     page.session.on("will-download", this.download);
@@ -34,11 +35,17 @@ class TabTransport {
   // Use the per-connection temporary directory Playwright supplied for saveAs.
   private download = (event: Electron.Event, item: DownloadItem, source: WebContents) => {
     if (source !== this.page) return;
-    if (!this.downloadPath) { event.preventDefault(); return; }
+    if (!this.downloadPath || !this.expected() || this.downloads.size || item.getTotalBytes() > this.maxBytes) { event.preventDefault(); return; }
     const guid = randomUUID();
     item.setSavePath(path.join(this.downloadPath, guid));
     this.downloads.add(item);
+    item.on("updated", () => {
+      if (item.getReceivedBytes() > this.maxBytes) item.cancel();
+    });
+    // A waitForEvent deadline ends at the first byte. Bound stalled transfers too.
+    const deadline = setTimeout(() => item.cancel(), 10 * 60_000);
     item.once("done", (_, state) => {
+      clearTimeout(deadline);
       this.downloads.delete(item);
       this.onmessage?.({ method: "Browser.downloadProgress", params: {
         guid, state: state === "completed" ? "completed" : "canceled"
@@ -96,7 +103,7 @@ class TabTransport {
   };
 }
 
-export async function connectTab(page: WebContents): Promise<Browser> {
+export async function connectTab(page: WebContents, maxBytes = Infinity): Promise<Browser> {
   // Private hook isolated here and exercised against the lockfile by Electron E2E.
   const { chromium } = await import("playwright");
   const adapter = chromium as typeof chromium & {
@@ -106,9 +113,17 @@ export async function connectTab(page: WebContents): Promise<Browser> {
   page.debugger.attach("1.3");
   try {
     const { targetInfo } = await page.debugger.sendCommand("Target.getTargetInfo");
-    const transport = new TabTransport(page, targetInfo.targetId);
-    try { return await adapter._connectOverCDPTransport(transport); }
-    catch (error) { transport.close(); throw error; }
+    let browser: Browser | undefined;
+    // waitForEvent installs a listener before the export click. Playwright's
+    // public Page type omits the underlying EventEmitter introspection methods.
+    const transport = new TabTransport(page, targetInfo.targetId, () => {
+      const target = browser?.contexts()[0]?.pages()[0] as { listenerCount?(event: string): number } | undefined;
+      return Boolean(target?.listenerCount?.("download"));
+    }, maxBytes);
+    try {
+      browser = await adapter._connectOverCDPTransport(transport);
+      return browser;
+    } catch (error) { transport.close(); throw error; }
   } catch (error) {
     if (!page.isDestroyed() && page.debugger.isAttached()) page.debugger.detach();
     throw error;

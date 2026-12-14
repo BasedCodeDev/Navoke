@@ -467,6 +467,7 @@ export class LocalWorkflowRunner {
     try {
       await ctx.event("run.started", `Started ${workflow.manifest.title}`);
       const output = await workflow.run(entry.input, ctx);
+      controller.signal.throwIfAborted();
       const parsedOutput = workflow.outputSchema.safeParse(output);
       if (!parsedOutput.success) {
         throw new Error(`Workflow returned invalid output: ${parsedOutput.error.message}`);
@@ -562,6 +563,7 @@ export class LocalWorkflowRunner {
       },
       async waitForManualAction(message, data) {
         await this.step(message, undefined, data);
+        controller.signal.throwIfAborted();
         store.updateRun(runId, { status: "waiting_manual", currentStep: message });
         eventBus.publish({ kind: "run-updated", runId });
         await new Promise<void>((resolve, reject) => {
@@ -570,8 +572,12 @@ export class LocalWorkflowRunner {
             reject(new Error("Run is no longer active"));
             return;
           }
-          running.resume = resolve;
-          controller.signal.addEventListener("abort", () => reject(new Error("Operation cancelled")), { once: true });
+          const cancel = () => reject(new Error("Operation cancelled"));
+          running.resume = () => {
+            controller.signal.removeEventListener("abort", cancel);
+            resolve();
+          };
+          controller.signal.addEventListener("abort", cancel, { once: true });
         });
       }
     };

@@ -165,7 +165,7 @@ export interface WorkflowRunPresentation {
 export type WorkflowUiCapability =
   | "extension.tabRouting"
   | "extension.focusTarget"
-  | "browser.profile";
+  | "browser.profile" | "browser.integrated";
 
 export interface WorkflowManifest {
   aliases?: string[];

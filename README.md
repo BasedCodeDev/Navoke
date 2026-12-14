@@ -367,6 +367,8 @@ This extension does not bypass human verification. If a site asks you to verify,
 
 Open a project, choose **Browser**, enter a trusted HTTPS address and sign in on the site. Use **+** for another tab. Switch to Runs and back to return to the same page. For compatible browser-profile workflows, select **Use the integrated browser** to run in a dedicated visible tab with the same sign-in. Other profiles retain their original backends. See the [Hunyuan integration notes](Docs/integrated-browser-hunyuan.md).
 
+Workflow tabs are view-only during automation. Choose **Pause and interact** and wait for the manual prompt before making changes. Choose **Resume workflow** when ready. Resubmission creates a fresh run and may repeat work already accepted by a service.
+
 All preview tabs and projects share one local Electron session, separate from the desktop UI, regular Chrome and Playwright profiles. Revisit a site after restarting Navoke to reuse persistent site data. Open tabs and session-only cookies may be lost on exit. Close Workflow Lab sessions and finish active browser runs first. **Clear session** closes all preview tabs and clears their local site data. It does not delete downloaded files or revoke remote account access.
 
 The preview supports standard HTTPS ports, file pickers and prompted downloads. Pop-ups, device permissions and direct IP addresses are blocked. Some identity providers disallow embedded sign-in. Use the provider's supported browser or API if sign-in fails. The offline integration test covers simulated site state and file transfers, not live provider compatibility.

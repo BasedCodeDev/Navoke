@@ -35,7 +35,7 @@ interface ApiServerOptions {
 }
 
 export class ApiServer {
-  readonly pluginMutationKey = randomUUID();
+  readonly desktopKey = randomUUID();
   private server: Server | null = null;
   private portValue = 0;
 
@@ -43,17 +43,25 @@ export class ApiServer {
 
   async start(preferredPort = 39201): Promise<number> {
     const app = express();
-    app.use(cors({ origin: true }));
-    // Only the desktop renderer gets this key over IPC. Native CLI requests
-    // have no Origin. Electron's file page and opaque web origins both send "null".
-    app.use(["/api/plugins", "/api/lab", "/api/runs", "/api/library"], (req, res, next) => {
-      if (req.method !== "GET" && req.headers.origin !== undefined &&
-          req.get("X-Navoke-Plugin-Key") !== this.pluginMutationKey) {
+    // Browser clients send Origin or Fetch Metadata, including no-cors file loads.
+    // Electron adds a per-runtime key only to requests from its trusted shell.
+    app.use((req, res, next) => {
+      const origin = req.headers.origin;
+      const site = req.get("Sec-Fetch-Site");
+      const extensionRoute = req.path.startsWith("/api/extension/") ||
+        /^\/api\/lab\/sessions\/[^/]+\/files\/[^/]+$/.test(req.path);
+      const extension = extensionRoute && (origin?.startsWith("chrome-extension://") ||
+        (!origin && site === "none"));
+      const native = origin === undefined && !site && !req.get("Referer");
+      if (req.method !== "OPTIONS" && !native && !extension &&
+          req.get("X-Navoke-Desktop-Key") !== this.desktopKey) {
         res.status(403).json({ error: "Use the Navoke desktop app for this operation." });
         return;
       }
       next();
     });
+    // Only authorized responses and preflights reach CORS.
+    app.use(cors({ origin: true }));
     app.use(express.json({ limit: "100mb" }));
 
     app.get("/api/health", (_req, res) => {
@@ -621,6 +629,7 @@ export class ApiServer {
     if (!this.server) return;
     await new Promise<void>((resolve, reject) => {
       this.server!.close((error) => (error ? reject(error) : resolve()));
+      this.server!.closeAllConnections();
     });
     this.server = null;
   }

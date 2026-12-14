@@ -280,6 +280,7 @@ export default function App(): JSX.Element {
   }), []);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [name, setName] = useState("");
+  const [standalone, setStandalone] = useState<WorkflowFormValues>({});
   const [workflowValues, setWorkflowValues] = useState<WorkflowFormValues>({});
   const [extensionTabSelection, setExtensionTabSelection] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
@@ -287,6 +288,7 @@ export default function App(): JSX.Element {
   const [newRunFocusError, setNewRunFocusError] = useState<string | null>(null);
   const [showProjectLanding, setShowProjectLanding] = useState(false);
   const [newRunModalMode, setNewRunModalMode] = useState<"fresh" | "resubmit" | "library" | null>(null);
+  const [confirmedFreshRun, setConfirmedFreshRun] = useState(false);
   const [resubmitSourceRun, setResubmitSourceRun] = useState<RunRecord | null>(null);
   const [librarySourceEntry, setLibrarySourceEntry] = useState<WorkflowLibraryEntry | null>(null);
   const [libraryDrawerOpen, setLibraryDrawerOpen] = useState(false);
@@ -378,7 +380,10 @@ export default function App(): JSX.Element {
     return () => window.clearTimeout(timeout);
   }, [hasProject]);
 
+  const needsExtension = workflowsQuery.data?.some(item =>
+    workflowHasCapability(item, "extension.tabRouting") || workflowHasCapability(item, "extension.focusTarget"));
   useEffect(() => {
+    if (!needsExtension) return;
     const action = browserExtensionFirstRunAction({
       hasProject,
       graceElapsed: browserSetupGraceElapsed,
@@ -396,7 +401,7 @@ export default function App(): JSX.Element {
       return;
     }
     setBrowserSetupOpen(true);
-  }, [agentSetupOpen, agentSetupQuery.data, browserConnection, browserSetupGraceElapsed, browserSetupPromptHandled, browserSetupQuery.data, hasProject, queryClient]);
+  }, [needsExtension, agentSetupOpen, agentSetupQuery.data, browserConnection, browserSetupGraceElapsed, browserSetupPromptHandled, browserSetupQuery.data, hasProject, queryClient]);
 
   useEffect(() => {
     if (!hasProject) return;
@@ -635,6 +640,7 @@ export default function App(): JSX.Element {
     const workflow = workflows[0];
     setSelectedWorkflowId(workflow?.manifest.id ?? "");
     setName("");
+    setStandalone({});
     setWorkflowValues(createInitialWorkflowValues(workflow));
     setExtensionTabSelection("");
     setFormError(null);
@@ -668,6 +674,7 @@ export default function App(): JSX.Element {
   ): void {
     setSelectedWorkflowId(duplicate.workflowId);
     setName(nameOverride);
+    setStandalone({});
     setWorkflowValues(duplicate.values);
     setExtensionTabSelection(duplicate.extensionTabSelection);
     setFormError(null);
@@ -725,6 +732,7 @@ export default function App(): JSX.Element {
     setResubmitSourceRun(run);
     setLibrarySourceEntry(null);
     setResubmitValidation(filePaths.length === 0 ? { status: "ready", files: [] } : { status: "checking", files: [] });
+    setConfirmedFreshRun(false);
     setNewRunModalMode("resubmit");
 
     try {
@@ -818,7 +826,10 @@ export default function App(): JSX.Element {
       : undefined;
   const reusedFileCount = reusedSourceInput ? collectRunInputFilePaths(reusedSourceInput, reusedWorkflow).length : 0;
   const hasReusedInputValidation = newRunModalMode === "resubmit" || newRunModalMode === "library";
+  const confirmResubmit = newRunModalMode === "resubmit" && profileWorkflow &&
+    resubmitSourceRun?.status !== "completed";
   const canStartNewRun =
+    (!confirmResubmit || confirmedFreshRun) &&
     Boolean(selectedWorkflow) &&
     !createRunMutation.isPending &&
     (!hasReusedInputValidation || canUseReusedInputFiles(resubmitValidation));
@@ -880,15 +891,16 @@ export default function App(): JSX.Element {
         />
       ) : null}
 
-      {profileWorkflow && (
+      {profileWorkflow && (integratedProfile || workflowHasCapability(selectedWorkflow, "browser.integrated")) && (
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={integratedProfile}
             onChange={event => {
               const integrated = event.target.checked;
+              if (integrated) setStandalone({ profileName: workflowValues.profileName, headless: workflowValues.headless });
               setWorkflowValues(current => ({
-                ...current, profileName: integrated ? "navoke-integrated" : "default",
+                ...current, profileName: integrated ? "navoke-integrated" : standalone.profileName ?? "default",
                 ...(selectedWorkflow?.manifest.inputFields.some(field => field.name === "headless") ?
-                  { headless: !integrated } : {})
+                  { headless: integrated ? false : standalone.headless ?? true } : {})
               }));
             }} />
           Use the integrated browser and its saved sign-in (visible tab)
@@ -928,6 +940,12 @@ export default function App(): JSX.Element {
         </div>
       ) : null}
 
+      {confirmResubmit && (
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" checked={confirmedFreshRun} onChange={event => setConfirmedFreshRun(event.target.checked)} />
+          I checked the service history. Start a new run from the beginning, which may spend additional credits.
+        </label>
+      )}
       <Button className="h-9 w-full" onClick={() => createRunMutation.mutate()} disabled={!canStartNewRun}>
         <Play className="h-4 w-4" />
         {createRunMutation.isPending ? "Starting..." : hasProject ? "Start run" : "Choose project and start"}
@@ -965,9 +983,9 @@ export default function App(): JSX.Element {
                   {(systemQuery.data?.runner.running ?? 0) > 0 ? <span className="queue-running-indicator" aria-hidden="true" /> : null}
                   Queue: {systemQuery.data?.runner.queued ?? 0} | Running: {systemQuery.data?.runner.running ?? 0}
                 </Badge>
-                <Badge className={cn("border", toneClassNames.info)}>
+                {needsExtension && <Badge className={cn("border", toneClassNames.info)}>
                   Extension: {systemQuery.data?.extension.connectedClients.length ?? 0}
-                </Badge>
+                </Badge>}
                 {cliAgentRuns.length > 0 ? (
                   <Badge className={cn("border", toneClassNames.warning)}>CLI agents: {cliAgentRuns.length}</Badge>
                 ) : null}

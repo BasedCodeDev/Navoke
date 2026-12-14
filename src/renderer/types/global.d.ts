@@ -3,7 +3,6 @@ export {};
 declare global {
   interface NavokeConfig {
     apiBaseUrl: string;
-    pluginMutationKey?: string;
     dataDir: string;
     projectDir: string | null;
     projectName: string | null;

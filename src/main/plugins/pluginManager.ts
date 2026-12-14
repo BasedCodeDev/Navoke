@@ -255,11 +255,26 @@ export class PluginManager {
       const sourceDir = path.resolve(sourcePath);
       const manifest = readPluginManifest(path.join(sourceDir, PLUGIN_MANIFEST_FILE));
       const targetDir = path.join(this.pluginRoot, manifest.id, manifest.version);
-      if (fs.existsSync(targetDir) || readRevisions(path.dirname(targetDir))) {
+      const existing = this.lookup(manifest.id);
+      const revisions = readRevisions(path.dirname(targetDir));
+      if (fs.existsSync(targetDir) || revisions?.active.github || revisions?.previous?.github) {
         throw new Error(`Plugin ${manifest.id}@${manifest.version} is already installed.`);
       }
 
       fs.mkdirSync(path.dirname(targetDir), { recursive: true });
+      if (existing) {
+        this.assertIdle(existing);
+        fs.mkdirSync(targetDir);
+        try {
+          fs.cpSync(sourceDir, targetDir, { recursive: true });
+          return await this.activate(manifest.id, {
+            active: { version: manifest.version }, previous: { version: existing.version }
+          }, existing);
+        } catch (error) {
+          discardDirectory(targetDir);
+          throw error;
+        }
+      }
       fs.cpSync(sourceDir, targetDir, { recursive: true });
       await this.reload();
       const plugin = this.installedPlugins.find((record) => record.pluginId === manifest.id && record.version === manifest.version);

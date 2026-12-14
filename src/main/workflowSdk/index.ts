@@ -81,6 +81,7 @@ export interface WorkflowSdk {
     getRunOutputArtifactDir: typeof getRunOutputArtifactDir;
   };
   browser: {
+    supportsIntegratedTabs: true;
     acquireManagedPage: typeof managedBrowsers.acquire;
     getManagedPage: typeof managedBrowsers.get;
     launchPersistentProfile: typeof launchPersistentProfile;
@@ -174,6 +175,7 @@ export function createWorkflowSdk(): WorkflowSdk {
     },
     browser: {
       launchPersistentProfile,
+      supportsIntegratedTabs: true,
       acquireManagedPage: (input) => managedBrowsers.acquire(input),
       getManagedPage: (id, projectDir) => managedBrowsers.get(id, projectDir),
       saveScreenshot,

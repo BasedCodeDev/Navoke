@@ -5,14 +5,14 @@ module.exports.createWorkflows = sdk => {
     manifest: {
       id: "navoke.test.integrated", title: "Integrated browser fixture",
       description: "Exercise a run-owned page.", category: "utility", version: "0.1.0",
-      concurrency: 1, requiresBrowser: true, outputKinds: ["download"], inputFields: []
+      concurrency: 2, requiresBrowser: true, outputKinds: ["download"], inputFields: []
     },
     inputSchema: z.object({ file: z.string() }),
     outputSchema: z.object({ artifactIds: z.array(z.string()), summary: z.string() }),
     async run({ file }, ctx) {
       const lab = sdk.lab.forProject(ctx.paths.projectDir);
       const tab = await sdk.browser.acquireManagedPage({
-        paths: ctx.paths, workflowId: "test", profileName: "navoke-integrated", headless: true,
+        paths: ctx.paths, workflowId: "test", profileName: "navoke-integrated", exclusiveIntegrated: true, headless: true,
         url: "https://fixture.example/studio", signal: ctx.signal, runId: ctx.runId
       });
       lab.attachManagedPage(tab);
@@ -25,6 +25,8 @@ module.exports.createWorkflows = sdk => {
           if (tab.headless || await page.evaluate(() => localStorage.getItem("fixture")) !== "ready") {
             throw new Error("Expected a visible page in the preview session");
           }
+          // Keep the tab active until the test has switched to the Runs screen.
+          await page.waitForFunction(() => document.body.dataset.ready === "yes", undefined, { timeout: 5000 });
           await page.locator("input").setInputFiles(file);
           await page.locator("button").hover();
           const [download] = await Promise.all([

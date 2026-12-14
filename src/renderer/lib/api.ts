@@ -10,7 +10,7 @@ export interface WorkflowManifest {
   requiresBrowser: boolean;
   targetUrl?: string;
   outputKinds: string[];
-  uiCapabilities?: Array<"extension.tabRouting" | "extension.focusTarget" | "browser.profile">;
+  uiCapabilities?: Array<"extension.tabRouting" | "extension.focusTarget" | "browser.profile" | "browser.integrated">;
   calibrationPresets?: WorkflowCalibrationPreset[];
   inputFields: Array<{
     name: string;
@@ -429,9 +429,6 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: {
       "Content-Type": "application/json",
-      ...(init?.method && init.method !== "GET" && config.pluginMutationKey
-        ? { "X-Navoke-Plugin-Key": config.pluginMutationKey }
-        : {}),
       ...(init?.headers ?? {})
     }
   });

@@ -3,6 +3,7 @@ import { ArrowLeft, ArrowRight, Globe, Plus, RefreshCw, X } from "lucide-react";
 import type { BrowserCommand, BrowserState } from "../../shared/browser";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
+import { pauseRun, resumeRun } from "../lib/api";
 import { cn } from "@/lib/utils";
 
 export function BrowserPanel({ covered }: { covered: boolean }) {
@@ -48,7 +49,7 @@ export function BrowserPanel({ covered }: { covered: boolean }) {
       observer.disconnect();
       void window.navoke.browserCommand({ type: "layout", bounds: null });
     };
-  }, [visible, message]);
+  }, [visible, message, state?.runId]);
 
   function navigate(value: string) {
     setDraft(null);
@@ -73,6 +74,17 @@ export function BrowserPanel({ covered }: { covered: boolean }) {
         <span className="ml-auto whitespace-nowrap text-xs text-muted-foreground">Shared session · Preview</span>
         <Button variant="outline" size="sm" disabled={state?.clearing} onClick={() => setConfirm(true)}>Clear session</Button>
       </div>
+      {state?.runId && (
+        <div className="flex items-center justify-between gap-2 border-b px-3 py-1 text-sm">
+          <span>{state.runStatus === "waiting_manual" ? state.manualMessage ?? "Complete the requested step here, then resume." :
+            state.runStatus === "pausing" ? "Waiting for a safe pause…" : "Workflow running · View only"}</span>
+          <Button type="button" size="sm" disabled={state.runStatus === "pausing"}
+            onClick={() => void (state.runStatus === "waiting_manual" ? resumeRun : pauseRun)(state.runId!)
+              .catch(reason => setError(String(reason)))}>
+            {state.runStatus === "waiting_manual" ? "Resume workflow" : "Pause and interact"}
+          </Button>
+        </div>
+      )}
       <form className="flex items-center gap-1 border-b border-border p-2" onSubmit={event => {
         event.preventDefault();
         navigate(address.current!.value);
@@ -102,7 +114,7 @@ export function BrowserPanel({ covered }: { covered: boolean }) {
           <div className="max-w-md space-y-3 px-5 text-center">
             <Globe className="mx-auto text-primary" size={32} />
             <h2 className="text-lg font-semibold">{state?.clearing ? "Clearing session…" : "Open a service"}</h2>
-            <p className="text-sm text-muted-foreground">Sign in directly on a trusted HTTPS site. Tabs share saved sign-ins on this device across projects. Choose the navoke-integrated profile for compatible workflows.</p>
+            <p className="text-sm text-muted-foreground">Sign in directly on a trusted HTTPS site. Tabs share saved sign-ins on this device across projects. Select “Use the integrated browser” in compatible workflows.</p>
             <Button size="sm" variant="outline" onClick={() => address.current?.focus()}>Enter website address</Button>
           </div>
         )}

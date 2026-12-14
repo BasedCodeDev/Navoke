@@ -149,6 +149,8 @@ export class WorkflowLab {
       artifacts: [], actionLog: [], stagedFiles: new Map()
     };
     ensureDir(this.getSessionDir(session.id));
+    // Standalone profile recovery replaces its Page while retaining the lease.
+    if (managed.backend === "integrated") managed.page.once("close", () => { session.status = "closed"; });
     this.sessions.set(session.id, session);
     this.addLog(session, "session.created", "Attached managed browser page", { runId: managed.runId, headless: managed.headless });
     return this.toSummary(session);
@@ -228,7 +230,7 @@ export class WorkflowLab {
 
     this.sessions.set(id, session);
     this.addLog(session, "session.created", `Started ${input.mode} Workflow Lab session`, {
-      targetUrl: session.targetUrl,
+      targetUrl: session.targetUrl.split(/[?#]/)[0],
       profileWorkflowId: session.profileWorkflowId,
       profileName: session.profileName,
       clientId: session.clientId
@@ -309,7 +311,8 @@ export class WorkflowLab {
       await this.runExtensionAction(session, action);
     }
 
-    const entry = this.addLog(session, "action.completed", describeAction(action), action);
+    const entry = this.addLog(session, "action.completed", describeAction(action),
+      action.kind === "fill" ? { kind: action.kind, selector: action.selector } : action);
     return { session: this.toSummary(session), entry };
   }
 
@@ -349,9 +352,13 @@ export class WorkflowLab {
 
   private async inspectPlaywrightSession(session: WorkflowLabSessionState, screenshotPath?: string): Promise<LabRawPageState> {
     const page = this.requirePage(session);
+    await assertInspectable(page);
     if (screenshotPath) {
       ensureDir(path.dirname(screenshotPath));
-      await page.screenshot({ path: screenshotPath, fullPage: true });
+      const bytes = await page.screenshot({ fullPage: true, timeout: 8000,
+        mask: [page.locator("input, textarea, [contenteditable=true]")] });
+      await assertInspectable(page);
+      fs.writeFileSync(screenshotPath, bytes);
     }
     return page.evaluate(collectBrowserPageState);
   }
@@ -367,6 +374,7 @@ export class WorkflowLab {
 
   private async runPlaywrightAction(session: WorkflowLabSessionState, action: WorkflowLabAction): Promise<void> {
     const page = this.requirePage(session);
+    await assertInspectable(page);
     if (action.kind === "attach-file") {
       await page.locator(action.selector).first().setInputFiles(action.filePaths);
       return;
@@ -494,13 +502,13 @@ export class WorkflowLab {
     return {
       id: session.id,
       mode: session.mode,
-      targetUrl: session.targetUrl,
+      targetUrl: session.targetUrl.split(/[?#]/)[0],
       ...(session.profileWorkflowId ? { profileWorkflowId: session.profileWorkflowId } : {}),
       ...(session.profileName ? { profileName: session.profileName } : {}),
       ...(session.clientId ? { clientId: session.clientId } : {}),
       status: session.status,
       ...(session.title ? { title: session.title } : {}),
-      ...(session.url ? { url: session.url } : {}),
+      ...(session.url ? { url: session.url.split(/[?#]/)[0] } : {}),
       createdAt: session.createdAt,
       updatedAt: session.updatedAt,
       artifacts: session.artifacts,
@@ -604,7 +612,17 @@ function assertWaitEvaluation(value: unknown): LabWaitEvaluation {
   };
 }
 
+async function assertInspectable(page: Page): Promise<void> {
+  const sensitive = await page.evaluate(() =>
+    /\b(login|sign-in|signin|oauth|verify|verification|captcha)\b/i.test(location.pathname) ||
+    /verify your email|enter (?:the )?verification code|verify you are human/i.test(document.body?.innerText ?? "") ||
+    Array.from(document.querySelectorAll('input[type=password],input[autocomplete="one-time-code"]'))
+      .some(element => element.getClientRects().length > 0));
+  if (sensitive) throw new Error("Complete authentication manually before using Workflow Lab.");
+}
+
 function collectBrowserPageState(): LabRawPageState {
+  const safeUrl = (value: string) => value.split(/[?#]/)[0];
   const maxNodes = 900;
   let nodeCount = 0;
 
@@ -621,9 +639,9 @@ function collectBrowserPageState(): LabRawPageState {
         attribute.name === "href" ||
         attribute.name === "src" ||
         attribute.name === "aria-label" ||
-        attribute.name.startsWith("data-")
+        attribute.name === "data-testid" || attribute.name === "data-test"
       ) {
-        attributes[attribute.name] = attribute.value;
+        attributes[attribute.name] = ["href", "src"].includes(attribute.name) ? safeUrl(attribute.value) : attribute.value;
       }
     }
     return attributes;
@@ -656,8 +674,8 @@ function collectBrowserPageState(): LabRawPageState {
       type: element.getAttribute("type") || "",
       placeholder: element.getAttribute("placeholder") || "",
       testId: element.getAttribute("data-testid") || element.getAttribute("data-test") || "",
-      href: element instanceof HTMLAnchorElement ? element.href : "",
-      src: element instanceof HTMLImageElement ? element.currentSrc || element.src : "",
+      href: element instanceof HTMLAnchorElement ? safeUrl(element.href) : "",
+      src: element instanceof HTMLImageElement ? safeUrl(element.currentSrc || element.src) : "",
       children
     };
   }
@@ -708,7 +726,7 @@ function collectBrowserPageState(): LabRawPageState {
   }
 
   return {
-    url: location.href,
+    url: safeUrl(location.href),
     title: document.title,
     capturedAt: new Date().toISOString(),
     viewport: { width: window.innerWidth, height: window.innerHeight },

@@ -7,6 +7,8 @@ import { launchPersistentProfile } from "./browserHarness";
 import { sleep } from "../utils/sleep";
 
 export interface ManagedPageOptions {
+  exclusiveIntegrated?: boolean;
+  maxDownloadBytes?: number;
   backend?: "integrated" | "playwright";
   paths: RuntimePaths;
   workflowId: string;
@@ -24,6 +26,7 @@ export interface ManagedPageOptions {
 }
 
 export interface ManagedPage {
+  readonly backend?: "integrated" | "playwright";
   readonly id: string;
   readonly page: Page;
   readonly headless: boolean;

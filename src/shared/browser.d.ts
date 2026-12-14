@@ -7,6 +7,9 @@ export type BrowserCommand =
 export interface BrowserState {
   tabs: Array<{ id: number; owner?: string; title: string }>;
   active: number;
+  runId?: string;
+  runStatus?: string;
+  manualMessage?: string;
   url: string;
   loading: boolean;
   back: boolean;

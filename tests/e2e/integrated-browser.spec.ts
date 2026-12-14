@@ -3,6 +3,10 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { _electron as electron, type ElectronApplication } from "playwright";
 
+const launchOptions = process.env.NAVOKE_TEST_EXECUTABLE
+  ? { executablePath: path.resolve(process.env.NAVOKE_TEST_EXECUTABLE), args: [] as string[] }
+  : { args: [path.resolve("dist/main/main.js")] };
+
 test("integrated browser isolates guests, transfers files and reuses only uncleared site data", async ({}, info) => {
   const project = info.outputPath("project");
   const upload = info.outputPath("input.txt");
@@ -12,7 +16,7 @@ test("integrated browser isolates guests, transfers files and reuses only unclea
   let app!: ElectronApplication;
   async function launch() {
     app = await electron.launch({
-      args: [path.resolve("dist/main/main.js"), "--no-workflow-plugins"],
+      ...launchOptions, args: [...launchOptions.args, "--no-workflow-plugins"],
       env: { ...process.env, NAVOKE_USER_DATA_DIR: info.outputPath("profile") }
     });
     const page = await app.firstWindow();
@@ -101,7 +105,7 @@ test("SDK run owns one visible tab and saves its download without a separate bro
   fs.mkdirSync(project, { recursive: true });
   fs.writeFileSync(file, "workflow transfer");
   const app = await electron.launch({
-    args: [path.resolve("dist/main/main.js")],
+    ...launchOptions,
     env: { ...process.env, NAVOKE_USER_DATA_DIR: info.outputPath("profile") }
   });
   try {
@@ -142,6 +146,13 @@ test("SDK run owns one visible tab and saves its download without a separate bro
       });
       expect(denied.status()).toBe(403);
     }
+    for (const route of ["runs", "lab/sessions", "events", "artifacts/unknown/file", "system"]) {
+      const origins: Record<string, string>[] = [{ Origin: "https://fixture.example" }, { Origin: "null" }, { "Sec-Fetch-Site": "cross-site" }];
+      for (const headers of origins) {
+        expect((await request.get(apiBaseUrl + "/api/" + route, { headers })).status()).toBe(403);
+      }
+    }
+    expect(await page.evaluate(async url => (await fetch(url + "/api/runs")).status, apiBaseUrl)).toBe(200);
     await post("plugins/install", { path: path.resolve("tests/e2e/fixtures/integrated-plugin") });
     const run = await post("runs", { workflowId: "navoke.test.integrated", input: { file } });
     const details = async () => (await request.get(apiBaseUrl + "/api/runs/" + run.id)).json();
@@ -152,13 +163,50 @@ test("SDK run owns one visible tab and saves its download without a separate bro
     await expect.poll(status, { timeout: 10000 }).toBe("waiting_manual");
     await expect(address).toHaveValue("https://fixture.example/studio");
     await expect(address).toBeDisabled();
+    const competing = await post("runs", { workflowId: "navoke.test.integrated", input: { file } });
+    await expect.poll(async () => (await (await request.get(apiBaseUrl + "/api/runs/" + competing.id)).json()).run.error)
+      .toContain("already has an active run");
     const sessions = await (await request.get(apiBaseUrl + "/api/lab/sessions")).json();
     expect(sessions).toHaveLength(1);
-    await post("lab/sessions/" + sessions[0].id + "/inspect");
-    await post("runs/" + run.id + "/resume");
+    const inspect = "lab/sessions/" + sessions[0].id + "/inspect";
+    const inspection = await post(inspect);
+    const guestScript = (script: string) => app.evaluate(async ({ webContents }, source) => {
+      const studio = webContents.getAllWebContents().find(item => item.getURL().startsWith("https://fixture.example/studio"))!;
+      return studio.executeJavaScript(source);
+    }, script);
+    await guestScript("document.querySelector('input').type='password'");
+    const deniedInspection = await request.post(apiBaseUrl + "/api/" + inspect, { data: {} });
+    expect(deniedInspection.ok()).toBe(false);
+    expect((await (await request.get(apiBaseUrl + "/api/lab/sessions/" + sessions[0].id)).json()).artifacts)
+      .toEqual(inspection.session.artifacts);
+    await guestScript("document.querySelector('input').type='file'");
+    const views = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children.length);
+    await expect.poll(views).toBe(1);
+    await click("Resume workflow");
+    await expect(page.getByText("Workflow running · View only")).toBeVisible();
+    await expect.poll(views).toBe(2);
+    await click("Runs");
+    await expect.poll(views).toBe(1);
+    expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children[0].getBounds().x)).toBeLessThan(0);
+    await guestScript("document.body.dataset.ready = 'yes'");
     await expect.poll(status, { timeout: 12000 }).toBe("completed");
     const { artifacts } = await details();
     expect(fs.readFileSync(artifacts.find((item: { kind: string }) => item.kind === "download").path, "utf8")).toBe("workflow transfer");
+    await click("Browser");
+    await expect(address).toHaveValue("https://fixture.example/");
+    const next = await post("runs", { workflowId: "navoke.test.integrated", input: { file } });
+    const nextStatus = async () => (await (await request.get(apiBaseUrl + "/api/runs/" + next.id)).json()).run.status;
+    await expect.poll(nextStatus).toBe("waiting_manual");
+    await post("runs/" + next.id + "/cancel");
+    await expect.poll(nextStatus).toBe("cancelled");
+    await expect(address).toHaveValue("https://fixture.example/");
+    const crashed = await post("runs", { workflowId: "navoke.test.integrated", input: { file } });
+    const crashStatus = async () => (await (await request.get(apiBaseUrl + "/api/runs/" + crashed.id)).json()).run.status;
+    await expect.poll(crashStatus).toBe("waiting_manual");
+    await app.evaluate(({ webContents }) => {
+      webContents.getAllWebContents().find(item => item.getURL() === "https://fixture.example/studio")!.close();
+    });
+    await expect.poll(crashStatus).toBe("cancelled");
     await expect(address).toHaveValue("https://fixture.example/");
   } finally {
     await app.close();

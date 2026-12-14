@@ -56,6 +56,20 @@ describe("PluginManager", () => {
     expect(manager.listWorkflowRegistrations()[0].definition.manifest.id).toBe("vendor.example.workflow");
   });
 
+  it("updates a local plugin with one registration and a reversible previous version", async () => {
+    const root = tempDir("navoke-local-update-");
+    const manager = new PluginManager(root);
+    const install = (version: string) => manager.installFromPath(createPluginSource("vendor.example", version, "vendor.example.workflow"));
+    await install("0.5.3");
+    await install("0.5.4");
+    const restart = new PluginManager(root);
+    await restart.reload();
+    expect(restart.listWorkflowRegistrations()).toHaveLength(1);
+    expect(restart.listPlugins()[0]).toMatchObject({ version: "0.5.4", previousVersion: "0.5.3" });
+    await restart.rollback("vendor.example");
+    expect(restart.listPlugins()[0].version).toBe("0.5.3");
+  });
+
   it("keeps incompatible plugins installed but does not register their workflows", async () => {
     const userDataDir = tempDir("navoke-user-data-");
     const sourceDir = createPluginSource("vendor.incompatible", "0.1.0", "vendor.incompatible.workflow", {

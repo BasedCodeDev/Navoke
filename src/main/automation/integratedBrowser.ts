@@ -29,24 +29,56 @@ interface Tab {
   message: string;
   address: string;
   owner?: string;
+  runId?: string;
+  workflowId?: string;
+  runStatus?: string;
+  manualMessage?: string;
+  release?: () => void;
 }
 
-export function installIntegratedBrowser(window: BrowserWindow): void {
+export function installIntegratedBrowser(window: BrowserWindow, onRunLost: (id: string) => void) {
   const host = window.webContents;
   const tabs = new Map<number, Tab>();
   let active = 0;
   let clearing = false;
   let bounds: Electron.Rectangle | null = null;
   let attached: WebContentsView | undefined;
+  // A transparent native sibling absorbs pointer and touch input without
+  // cancelling Playwright's debugger-generated events inside the page.
+  let shield: WebContentsView | undefined;
+  let shielded = false;
 
   function layout(): void {
+    if (window.isDestroyed()) return;
     const next = bounds ? tabs.get(active)?.view : undefined;
     if (attached !== next) {
-      if (attached && !window.isDestroyed()) window.contentView.removeChildView(attached);
+      if (attached) {
+        const previous = Array.from(tabs.values()).find(item => item.view === attached);
+        // Detaching a workflow view suspends animation frames on Linux, which
+        // stalls Playwright actionability checks. Keep it clipped off-screen.
+        if (previous?.owner) {
+          const { width, height } = attached.getBounds();
+          attached.setBounds({ x: -width - 1, y: 0, width, height });
+        } else window.contentView.removeChildView(attached);
+      }
       if (next) window.contentView.addChildView(next);
       attached = next;
     }
     if (next && bounds) next.setBounds(bounds);
+    const tab = tabs.get(active);
+    if (next && bounds && tab?.runId && tab.runStatus !== "waiting_manual") {
+      if (!shield) {
+        shield = new WebContentsView({ webPreferences: { sandbox: true, nodeIntegration: false } });
+        shield.setBackgroundColor("#00000000");
+      }
+      if (next.webContents.isFocused()) host.focus();
+      window.contentView.addChildView(shield);
+      shield.setBounds(bounds);
+      shielded = true;
+    } else if (shielded && shield) {
+      window.contentView.removeChildView(shield);
+      shielded = false;
+    }
   }
 
   function publish(): void {
@@ -57,6 +89,7 @@ export function installIntegratedBrowser(window: BrowserWindow): void {
       tabs: Array.from(tabs, ([id, entry]) => ({
         id, owner: entry.owner, title: entry.view.webContents.getTitle() || entry.address || "New tab"
       })),
+      runId: tab?.runId, runStatus: tab?.runStatus, manualMessage: tab?.manualMessage,
       active, url: (page?.getURL() === "about:blank" ? "" : page?.getURL()) || tab?.address || "",
       back: page?.navigationHistory.canGoBack() ?? false,
       forward: page?.navigationHistory.canGoForward() ?? false,
@@ -69,10 +102,12 @@ export function installIntegratedBrowser(window: BrowserWindow): void {
   function close(id: number): void {
     const tab = tabs.get(id);
     if (!tab) return;
+    if (!window.isDestroyed() && tab.view !== attached) window.contentView.removeChildView(tab.view);
     tabs.delete(id);
     if (active === id) active = [...tabs.keys()].at(-1) ?? 0;
     layout();
-    if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close({ waitForBeforeUnload: false });
+    const contents = tab.view.webContents;
+    if (contents && !contents.isDestroyed()) contents.close({ waitForBeforeUnload: false });
   }
 
   function create(): Tab {
@@ -81,7 +116,7 @@ export function installIntegratedBrowser(window: BrowserWindow): void {
       sandbox: true, webSecurity: true, disableDialogs: true, navigateOnDragDrop: false
     } });
     const page = view.webContents;
-    const tab = { view, address: "", message: "" };
+    const tab: Tab = { view, address: "", message: "" };
     active = page.id;
     tabs.set(active, tab);
     const warn = (message: string) => {
@@ -106,7 +141,10 @@ export function installIntegratedBrowser(window: BrowserWindow): void {
     page.on("did-fail-load", (_event, code, description, _url, main) => {
       if (main && code !== -3) warn("Could not load page. " + description);
     });
-    page.on("render-process-gone", () => warn("This tab stopped responding. Reload to retry."));
+    page.on("render-process-gone", () => {
+      if (tab.release) tab.release();
+      else warn("This tab stopped responding. Reload to retry.");
+    });
     page.on("did-start-loading", publish);
     page.on("did-stop-loading", publish);
     page.on("did-navigate", publish);
@@ -120,11 +158,27 @@ export function installIntegratedBrowser(window: BrowserWindow): void {
   managedBrowsers.integrated = async options => {
     options.signal?.throwIfAborted();
     if (clearing || !allowedBrowserUrl(options.url)) throw new Error("Integrated tabs require an available session and an HTTPS URL.");
+    if (options.runId && options.exclusiveIntegrated && Array.from(tabs.values()).some(tab =>
+      tab.runId && tab.workflowId === options.workflowId)) {
+      throw new Error("This workflow already has an active run in the shared browser. Wait for it to finish.");
+    }
     const tab = create();
+    tab.workflowId = options.workflowId;
     const contents = tab.view.webContents;
     const id = contents.id;
     tab.owner = options.runId ? "Run " + options.runId.slice(0, 8) : "Lab";
     tab.address = options.url;
+    if (!bounds) {
+      window.contentView.addChildView(tab.view);
+      tab.view.setBounds({ x: -1281, y: 0, width: 1280, height: 800 });
+    }
+    tab.runId = options.runId;
+    if (options.runId) {
+      tab.runStatus = "running";
+      contents.on("focus", () => {
+        if (tab.runStatus !== "waiting_manual" && !host.isDestroyed()) host.focus();
+      });
+    }
     contents.setBackgroundThrottling(false);
     function show() {
       if (!tabs.has(id)) return;
@@ -132,13 +186,10 @@ export function installIntegratedBrowser(window: BrowserWindow): void {
       layout();
       publish();
       host.send("browser:show");
-      if (window.isMinimized()) window.restore();
-      window.show();
     }
     show();
     let connection: Awaited<ReturnType<typeof connectTab>> | undefined;
     let closed = false;
-    let interactive = false;
     const release = async () => {
       if (closed) return;
       closed = true;
@@ -148,21 +199,33 @@ export function installIntegratedBrowser(window: BrowserWindow): void {
       await connection?.close().catch(() => undefined);
     };
     const cancel = () => { void release(); };
+    const lost = () => {
+      if (closed) return;
+      cancel();
+      if (options.runId) onRunLost(options.runId);
+    };
+    tab.release = lost;
+    contents.once("destroyed", lost);
     options.signal?.addEventListener("abort", cancel, { once: true });
     try {
       await contents.loadURL("about:blank");
-      connection = await connectTab(contents);
+      connection = await connectTab(contents, options.maxDownloadBytes);
+      if (closed) {
+        await connection.close();
+        throw new Error("Tab closed during attachment");
+      }
+      connection.once("disconnected", lost);
       const page = connection.contexts()[0]?.pages()[0];
       if (!page) throw new Error("Could not attach to the integrated tab.");
-      page.once("close", cancel);
+      page.once("close", lost);
       page.setDefaultTimeout(30_000);
       await page.goto(options.url, { waitUntil: "domcontentloaded", timeout: 45_000 });
       options.signal?.throwIfAborted();
       const handle: ManagedPage = {
-        id: randomUUID(), page, profileName: options.profileName, workflowId: options.workflowId,
+        backend: "integrated", id: randomUUID(), page, profileName: options.profileName, workflowId: options.workflowId,
         runId: options.runId, projectDir: path.resolve(options.paths.projectDir), headless: false,
         get closed() { return closed || page.isClosed(); },
-        get paused() { return interactive || Boolean(options.isPaused?.()); },
+        get paused() { return tab.runStatus === "waiting_manual"; },
         async execute(operation) {
           options.signal?.throwIfAborted();
           if (this.closed) throw new Error("Integrated workflow tab closed. Check the saved phase before retrying.");
@@ -171,12 +234,9 @@ export function installIntegratedBrowser(window: BrowserWindow): void {
         async recoverVisible(manual) {
           options.signal?.throwIfAborted();
           await options.beforeRestart?.();
-          interactive = true;
-          try {
-            show();
-            await manual(page);
-            await options.afterRestart?.(page);
-          } finally { interactive = false; }
+          show();
+          await manual(page);
+          await options.afterRestart?.(page);
         },
         close: release
       };
@@ -253,6 +313,20 @@ export function installIntegratedBrowser(window: BrowserWindow): void {
   });
   window.on("closed", () => {
     managedBrowsers.integrated = undefined;
-    for (const id of tabs.keys()) close(id);
+    shield?.webContents?.close();
+    bounds = null;
+    for (const [id, tab] of tabs) {
+      if (tab.release) tab.release();
+      else close(id);
+    }
   });
+  return (runId: string, status: string, message?: string | null) => {
+    for (const tab of tabs.values()) {
+      if (tab.runId !== runId || tab.runStatus === status) continue;
+      tab.runStatus = status;
+      tab.manualMessage = status === "waiting_manual" ? message ?? undefined : undefined;
+      layout();
+      publish();
+    }
+  };
 }

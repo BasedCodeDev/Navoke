@@ -31,7 +31,6 @@ interface RuntimeState {
 
 interface AppConfig {
   apiBaseUrl: string;
-  pluginMutationKey?: string;
   dataDir: string;
   projectDir: string | null;
   projectName: string | null;
@@ -44,6 +43,7 @@ interface AppConfig {
 
 let mainWindow: BrowserWindow | null = null;
 let runtime: RuntimeState | null = null;
+let updateBrowserRun: ((id: string, status: string, message?: string | null) => void) | undefined;
 let settingsStore: AppSettingsStore | null = null;
 let agentSetupManager: AgentSetupManager | null = null;
 let pluginManager: PluginManager | null = null;
@@ -112,7 +112,6 @@ function applyUserDataDirOverride(): string {
 function getConfig(): AppConfig {
   return {
     apiBaseUrl: runtime?.apiServer.baseUrl ?? "",
-    pluginMutationKey: runtime?.apiServer.pluginMutationKey,
     dataDir: runtime?.paths.dataDir ?? "",
     projectDir: runtime?.paths.projectDir ?? null,
     projectName: runtime?.paths.projectDir ? projectDisplayName(runtime.paths.projectDir) : null,
@@ -140,6 +139,11 @@ async function openProject(projectDir: string): Promise<AppConfig> {
   const paths = createRuntimePaths(projectDir);
   const eventBus = new RuntimeEventBus();
   const store = await SqliteStore.open(paths.dbPath, paths.projectDir);
+  eventBus.subscribe(event => {
+    if (event.kind !== "run-updated" || !updateBrowserRun) return;
+    const run = store.getRun(event.runId);
+    if (run) updateBrowserRun(run.id, run.status, run.currentStep);
+  });
   const runner = new LocalWorkflowRunner(workflows, store, paths, eventBus);
   const manualWaitNotifications = attachManualWaitNotifications(eventBus, store, {
     notify: showManualWaitNotification
@@ -238,34 +242,43 @@ async function chooseProjectDirectory(title: string): Promise<string | null> {
 }
 
 function registerIpc(): void {
-  ipcMain.handle("app:get-config", () => getConfig());
+  const handle: typeof ipcMain.handle = (channel, listener) => {
+    ipcMain.handle(channel, (event, ...args) => {
+      const host = mainWindow?.webContents;
+      if (!host || host.isDestroyed() || event.sender !== host || event.senderFrame !== host.mainFrame) {
+        throw new Error("Untrusted application caller");
+      }
+      return listener(event, ...args);
+    });
+  };
+  handle("app:get-config", () => getConfig());
 
-  ipcMain.handle("agent-setup:get-status", () => getAgentSetupManager().getStatus());
+  handle("agent-setup:get-status", () => getAgentSetupManager().getStatus());
 
-  ipcMain.handle("agent-setup:install", (_event, input?: { targets?: AgentSetupTarget[] }) => {
+  handle("agent-setup:install", (_event, input?: { targets?: AgentSetupTarget[] }) => {
     return getAgentSetupManager().install(Array.isArray(input?.targets) ? input.targets : []);
   });
 
-  ipcMain.handle("agent-setup:save-preferences", (_event, input?: { targets?: AgentSetupTarget[] }) => {
+  handle("agent-setup:save-preferences", (_event, input?: { targets?: AgentSetupTarget[] }) => {
     return getAgentSetupManager().savePreferences(Array.isArray(input?.targets) ? input.targets : []);
   });
 
-  ipcMain.handle("agent-setup:dismiss-first-run", () => getAgentSetupManager().dismissFirstRun());
+  handle("agent-setup:dismiss-first-run", () => getAgentSetupManager().dismissFirstRun());
 
-  ipcMain.handle("browser-extension-setup:get-status", () => getBrowserExtensionSetupStatus());
+  handle("browser-extension-setup:get-status", () => getBrowserExtensionSetupStatus());
 
-  ipcMain.handle("browser-extension-setup:dismiss-first-run", () => {
+  handle("browser-extension-setup:dismiss-first-run", () => {
     if (!settingsStore) throw new Error("Application settings are not initialized.");
     settingsStore.setBrowserExtensionSetupSeen();
     return getBrowserExtensionSetupStatus();
   });
 
-  ipcMain.handle("window:minimize", (event) => {
+  handle("window:minimize", (event) => {
     const window = BrowserWindow.fromWebContents(event.sender) ?? mainWindow;
     window?.minimize();
   });
 
-  ipcMain.handle("window:toggle-maximize", (event) => {
+  handle("window:toggle-maximize", (event) => {
     const window = BrowserWindow.fromWebContents(event.sender) ?? mainWindow;
     if (!window) return { isMaximized: false };
     if (window.isMaximized()) {
@@ -276,30 +289,30 @@ function registerIpc(): void {
     return { isMaximized: window.isMaximized() };
   });
 
-  ipcMain.handle("window:get-state", (event) => {
+  handle("window:get-state", (event) => {
     const window = BrowserWindow.fromWebContents(event.sender) ?? mainWindow;
     return { isMaximized: Boolean(window?.isMaximized()) };
   });
 
-  ipcMain.handle("window:close", (event) => {
+  handle("window:close", (event) => {
     const window = BrowserWindow.fromWebContents(event.sender) ?? mainWindow;
     window?.close();
   });
 
-  ipcMain.handle("project:open", async (_event, targetPath?: string) => {
+  handle("project:open", async (_event, targetPath?: string) => {
     const projectDir = targetPath?.trim() || (await chooseProjectDirectory("Open Navoke project folder"));
     if (!projectDir) return { ...getConfig(), projectDialogCancelled: true };
     return openProject(projectDir);
   });
 
-  ipcMain.handle("project:rename", async (_event, input?: { projectPath?: string; name?: string }) => {
+  handle("project:rename", async (_event, input?: { projectPath?: string; name?: string }) => {
     const projectDir = input?.projectPath?.trim();
     if (!projectDir) throw new Error("Project path is required.");
     writeProjectName(projectDir, input?.name ?? "");
     return getConfig();
   });
 
-  ipcMain.handle("dialog:select-files", async (_event, options?: { title?: string; filters?: Electron.FileFilter[] }) => {
+  handle("dialog:select-files", async (_event, options?: { title?: string; filters?: Electron.FileFilter[] }) => {
     const dialogOptions: Electron.OpenDialogOptions = {
       title: options?.title ?? "Choose files",
       properties: ["openFile", "multiSelections"],
@@ -314,11 +327,12 @@ function registerIpc(): void {
     return result.canceled ? [] : result.filePaths;
   });
 
-  ipcMain.handle("shell:open-path", async (_event, targetPath: string) => {
+  handle("shell:open-path", async (_event, targetPath: string) => {
     return shell.openPath(targetPath);
   });
 
-  ipcMain.handle("shell:open-external", async (_event, url: string) => {
+  handle("shell:open-external", async (_event, url: string) => {
+    if (new URL(url).protocol !== "https:") throw new Error("Expected an HTTPS link");
     await shell.openExternal(url);
   });
 }
@@ -398,7 +412,22 @@ function createWindow(): BrowserWindow {
     }
   });
   mainWindow = window;
-  installIntegratedBrowser(window);
+  const host = window.webContents;
+  host.setWindowOpenHandler(() => ({ action: "deny" }));
+  host.on("will-navigate", event => event.preventDefault());
+  host.on("will-redirect", event => event.preventDefault());
+  // Include media, nested model resources and EventSource without putting keys in URLs.
+  host.session.webRequest.onBeforeSendHeaders({ urls: ["http://127.0.0.1/*"] }, (request, respond) => {
+    const api = runtime?.apiServer;
+    if (api && request.webContentsId === host.id && request.url.startsWith(api.baseUrl + "/api/") &&
+        request.frame === host.mainFrame && request.resourceType !== "mainFrame") {
+      request.requestHeaders["X-Navoke-Desktop-Key"] = api.desktopKey;
+    }
+    respond({ requestHeaders: request.requestHeaders });
+  });
+  updateBrowserRun = installIntegratedBrowser(window, id => {
+    if (runtime?.store.getRun(id)?.status === "waiting_manual") runtime.runner.cancel(id);
+  });
 
   const devServerUrl = process.env.VITE_DEV_SERVER_URL;
   if (devServerUrl) {
@@ -411,7 +440,7 @@ function createWindow(): BrowserWindow {
   }
 
   window.on("closed", () => {
-    if (mainWindow === window) mainWindow = null;
+    if (mainWindow === window) { mainWindow = null; updateBrowserRun = undefined; }
   });
 
   return window;
@@ -473,6 +502,14 @@ app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });
 
-app.on("before-quit", () => {
-  void closeRuntime();
+let closing = false;
+app.on("before-quit", event => {
+  if (!runtime && !closing) return;
+  event.preventDefault();
+  if (closing) return;
+  closing = true;
+  void closeRuntime().catch(console.error).finally(() => {
+    closing = false;
+    app.quit();
+  });
 });
