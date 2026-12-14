@@ -2,7 +2,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { spawn, spawnSync } = require("node:child_process");
-const { extractFile } = require("@electron/asar");
+const { extractFile, listPackage } = require("@electron/asar");
 
 async function main() {
   if (process.platform !== "win32") throw new Error("The packaged-app smoke test requires Windows.");
@@ -104,6 +104,9 @@ async function main() {
 
 function assertManagedBrowserSdk(executablePath) {
   const asarPath = path.join(path.dirname(executablePath), "resources", "app.asar");
+  if (listPackage(asarPath).some(file => file.replaceAll("\\", "/").includes("/dist/main/extension/"))) {
+    throw new Error("The packaged application contains a retired browser bridge.");
+  }
   const sdkPath = path.join("dist", "main", "workflowSdk", "index.js");
   const sdk = extractFile(asarPath, sdkPath).toString("utf8");
   if (!sdk.includes("acquireManagedPage:") || !sdk.includes("lab: { forProject:")) {

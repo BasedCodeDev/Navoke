@@ -198,6 +198,8 @@ describe("LocalWorkflowRunner", () => {
     });
     const runner = new LocalWorkflowRunner(workflows, store, paths, new RuntimeEventBus());
 
+    expect(runner.canResumeFailed(historicalRun)).toBe(true);
+    expect(runner.canResumeFailed({ ...historicalRun, pluginVersion: "unavailable" })).toBe(false);
     runner.resume(historicalRun.id);
     await waitFor(() => store.getRun(historicalRun.id)?.status === "completed");
 
@@ -206,80 +208,6 @@ describe("LocalWorkflowRunner", () => {
       pluginId: "based-blink.compatibility",
       output: { ok: true }
     });
-    store.close();
-  });
-
-  it("does not open routed extension tabs through the OS for CLI-origin runs", async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "bwa-runner-"));
-    tempDirs.push(dir);
-    const paths = createRuntimePaths(dir);
-    const store = await SqliteStore.open(paths.dbPath);
-    const workflow: WorkflowDefinition<{ extensionTab?: unknown }, { ok: boolean }> = {
-      manifest: {
-        id: "test.extension-cli-open",
-        title: "Extension CLI Open Workflow",
-        description: "Runtime extension tab opener test workflow",
-        category: "utility",
-        version: "0.0.0",
-        concurrency: 1,
-        inputFields: [],
-        outputKinds: ["json"],
-        requiresBrowser: false
-      },
-      inputSchema: z.object({ extensionTab: z.unknown().optional() }),
-      outputSchema: z.object({ ok: z.boolean() }),
-      async run() {
-        return { ok: true };
-      }
-    };
-    const runner = new LocalWorkflowRunner(
-      new Map([[workflow.manifest.id, workflow]]),
-      store,
-      paths,
-      new RuntimeEventBus()
-    );
-
-    const safeUrl = "https://example.test/#navoke-tab=run-token-1";
-    const extensionTab = { mode: "new", routingToken: "run-token-1", url: safeUrl };
-    runner.enqueue({
-      workflowId: workflow.manifest.id,
-      workflowInput: { extensionTab },
-      origin: { source: "cli" }
-    });
-    runner.enqueue({
-      workflowId: workflow.manifest.id,
-      workflowInput: { extensionTab },
-      origin: { source: "ui" }
-    });
-    runner.enqueue({
-      workflowId: workflow.manifest.id,
-      workflowInput: { extensionTab: { mode: "existing", clientId: "tab-1" } },
-      origin: { source: "cli" }
-    });
-    runner.enqueue({
-      workflowId: workflow.manifest.id,
-      workflowInput: {
-        extensionTab: {
-          mode: "new",
-          routingToken: "run-token-2",
-          url: "https://another.example/#navoke-tab=run-token-2"
-        }
-      },
-      origin: { source: "cli" }
-    });
-    runner.enqueue({
-      workflowId: workflow.manifest.id,
-      workflowInput: {
-        extensionTab: {
-          mode: "new",
-          routingToken: "run-token-3",
-          url: "https://example.test/#navoke-tab=other-token"
-        }
-      },
-      origin: { source: "cli" }
-    });
-
-    await waitFor(() => store.listRuns().filter((run) => run.status === "completed").length === 5);
     store.close();
   });
 
@@ -510,6 +438,7 @@ describe("LocalWorkflowRunner", () => {
       error: "App exited before this run finished."
     });
 
+    expect(runner.canResumeFailed(store.getRun(run.id)!)).toBe(true);
     const resumed = runner.resume(run.id);
     expect(resumed).toMatchObject({ id: run.id, status: "queued", runDir });
     await waitFor(() => store.getRun(run.id)?.status === "completed");
@@ -559,6 +488,7 @@ describe("LocalWorkflowRunner", () => {
       input: { message: "do not resume" }
     });
 
+    expect(runner.canResumeFailed(run)).toBe(false);
     expect(() => runner.resume(run.id)).toThrow("not recoverable");
     expect(store.getRun(run.id)?.status).toBe("failed");
     store.close();

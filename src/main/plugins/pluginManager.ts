@@ -9,6 +9,7 @@ import type { WorkflowDefinition, WorkflowRegistration } from "../runtime/types"
 import { createWorkflowSdk, type WorkflowSdk } from "../workflowSdk";
 import {
   PLUGIN_MANIFEST_FILE,
+  RETIRED_BROWSER_MESSAGE,
   WORKFLOW_PLUGIN_API_VERSION,
   type InstalledPluginRecord,
   type PluginInstallResult,
@@ -418,6 +419,9 @@ function validatePluginWorkflows(manifest: PluginManifest, workflows: WorkflowDe
   const exportedIds = new Set<string>();
   for (const workflow of workflows) {
     if (!isWorkflowDefinition(workflow)) throw new Error("Plugin exported an invalid workflow definition.");
+    if (workflow.manifest.uiCapabilities?.some(value => value.startsWith("extension."))) {
+      throw new Error(RETIRED_BROWSER_MESSAGE);
+    }
     if (exportedIds.has(workflow.manifest.id)) throw new Error(`Duplicate workflow id in plugin: ${workflow.manifest.id}`);
     exportedIds.add(workflow.manifest.id);
     if (!manifest.workflows.includes(workflow.manifest.id)) {

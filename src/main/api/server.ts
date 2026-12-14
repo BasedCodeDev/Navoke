@@ -6,7 +6,6 @@ import fs from "node:fs";
 import path from "node:path";
 import cors from "cors";
 import express from "express";
-import type { ExtensionBridge } from "../extension/extensionBridge";
 import type { SqliteStore } from "../db/sqliteStore";
 import type { PluginManager } from "../plugins/pluginManager";
 import type { LocalWorkflowRunner } from "../runtime/localWorkflowRunner";
@@ -30,7 +29,6 @@ interface ApiServerOptions {
   plugins: PluginManager;
   reloadWorkflows(): Promise<void>;
   paths: RuntimePaths;
-  extensionBridge: ExtensionBridge;
   workflowLab: WorkflowLab;
 }
 
@@ -48,12 +46,8 @@ export class ApiServer {
     app.use((req, res, next) => {
       const origin = req.headers.origin;
       const site = req.get("Sec-Fetch-Site");
-      const extensionRoute = req.path.startsWith("/api/extension/") ||
-        /^\/api\/lab\/sessions\/[^/]+\/files\/[^/]+$/.test(req.path);
-      const extension = extensionRoute && (origin?.startsWith("chrome-extension://") ||
-        (!origin && site === "none"));
       const native = origin === undefined && !site && !req.get("Referer");
-      if (req.method !== "OPTIONS" && !native && !extension &&
+      if (req.method !== "OPTIONS" && !native &&
           req.get("X-Navoke-Desktop-Key") !== this.desktopKey) {
         res.status(403).json({ error: "Use the Navoke desktop app for this operation." });
         return;
@@ -76,7 +70,6 @@ export class ApiServer {
           rootDir: this.options.plugins.rootDir,
           installed: this.options.plugins.listPlugins().length
         },
-        extension: this.options.extensionBridge.status()
       });
     });
 
@@ -140,7 +133,6 @@ export class ApiServer {
           profileWorkflowId: req.body?.profileWorkflowId,
           profileName: req.body?.profileName,
           headless: req.body?.headless,
-          clientId: req.body?.clientId
         })
         .then((session) => res.status(201).json(session))
         .catch(next);
@@ -156,16 +148,6 @@ export class ApiServer {
 
     app.delete("/api/lab/sessions/:id", (req, res, next) => {
       void this.options.workflowLab.closeSession(req.params.id).then((session) => res.json(session)).catch(next);
-    });
-
-    app.get("/api/lab/sessions/:id/files/:fileId", (req, res, next) => {
-      try {
-        const file = this.options.workflowLab.getStagedFile(req.params.id, req.params.fileId);
-        res.type(file.mimeType);
-        res.sendFile(file.path);
-      } catch (error) {
-        next(error);
-      }
     });
 
     app.post("/api/lab/sessions/:id/inspect", (req, res, next) => {
@@ -290,7 +272,7 @@ export class ApiServer {
         return;
       }
       res.json({
-        run,
+        run: { ...run, canResumeFailed: this.options.runner.canResumeFailed(run) },
         events: this.options.store.listEvents(req.params.id),
         artifacts: this.options.store.listArtifacts(req.params.id)
       });
@@ -407,204 +389,6 @@ export class ApiServer {
         res.write(`data: ${JSON.stringify(event)}\n\n`);
       });
       req.on("close", unsubscribe);
-    });
-
-    app.post("/api/extension/heartbeat", (req, res, next) => {
-      try {
-        res.json(this.options.extensionBridge.heartbeat(req.body ?? {}));
-      } catch (error) {
-        next(error);
-      }
-    });
-
-    app.get("/api/extension/status", (_req, res) => {
-      res.json(this.options.extensionBridge.status());
-    });
-
-    app.post("/api/extension/controller/heartbeat", (req, res, next) => {
-      try {
-        res.json(this.options.extensionBridge.controllerHeartbeat(req.body ?? {}));
-      } catch (error) {
-        next(error);
-      }
-    });
-
-    app.post("/api/extension/tabs/open", (req, res, next) => {
-      void this.options.extensionBridge
-        .openWindowWithController({
-          url: String(req.body?.url ?? ""),
-          focused: req.body?.active !== false
-        })
-        .then((result) => res.json({ ok: true, result }))
-        .catch(next);
-    });
-
-    app.post("/api/extension/clients/:clientId/focus", (req, res, next) => {
-      void this.options.extensionBridge
-        .focusClient(req.params.clientId)
-        .then((result) => res.json({ ok: true, result }))
-        .catch(next);
-    });
-
-    app.get("/api/extension/focus/commands/next", (req, res, next) => {
-      try {
-        const clientId = String(req.query.clientId ?? "");
-        const command = this.options.extensionBridge.nextFocusCommand(clientId);
-        if (!command) {
-          res.status(204).send();
-          return;
-        }
-        res.json(command);
-      } catch (error) {
-        next(error);
-      }
-    });
-
-    app.post("/api/extension/focus/commands/:id/complete", (req, res, next) => {
-      try {
-        this.options.extensionBridge.completeFocusCommand(req.params.id, req.body?.result);
-        res.json({ ok: true });
-      } catch (error) {
-        next(error);
-      }
-    });
-
-    app.post("/api/extension/focus/commands/:id/fail", (req, res, next) => {
-      try {
-        this.options.extensionBridge.failFocusCommand(
-          req.params.id,
-          String(req.body?.message ?? "Extension focus command failed")
-        );
-        res.json({ ok: true });
-      } catch (error) {
-        next(error);
-      }
-    });
-
-    app.get("/api/extension/controller/commands/next", (req, res, next) => {
-      try {
-        const controllerId = String(req.query.controllerId ?? "");
-        const command = this.options.extensionBridge.nextControllerCommand(controllerId);
-        if (!command) {
-          res.status(204).send();
-          return;
-        }
-        res.json(command);
-      } catch (error) {
-        next(error);
-      }
-    });
-
-    app.post("/api/extension/controller/commands/:id/complete", (req, res, next) => {
-      try {
-        this.options.extensionBridge.completeControllerCommand(req.params.id, req.body?.result);
-        res.json({ ok: true });
-      } catch (error) {
-        next(error);
-      }
-    });
-
-    app.post("/api/extension/controller/commands/:id/fail", (req, res, next) => {
-      try {
-        this.options.extensionBridge.failControllerCommand(
-          req.params.id,
-          String(req.body?.message ?? "Extension controller command failed")
-        );
-        res.json({ ok: true });
-      } catch (error) {
-        next(error);
-      }
-    });
-
-    app.post("/api/extension/downloads/event", (req, res, next) => {
-      try {
-        res.json(this.options.extensionBridge.recordDownloadEvent(req.body ?? {}));
-      } catch (error) {
-        next(error);
-      }
-    });
-
-    app.get("/api/extension/files/:fileId", (req, res, next) => {
-      try {
-        const filePath = this.options.extensionBridge.getStagedFilePath(req.params.fileId);
-        if (!fs.existsSync(filePath)) {
-          res.status(404).json({ error: "Extension staged file not found" });
-          return;
-        }
-        res.sendFile(filePath);
-      } catch (error) {
-        next(error);
-      }
-    });
-
-    app.get("/api/extension/commands/next", (req, res, next) => {
-      try {
-        const clientId = String(req.query.clientId ?? "");
-        const command = this.options.extensionBridge.nextCommand(clientId);
-        if (!command) {
-          res.status(204).send();
-          return;
-        }
-        res.json(command);
-      } catch (error) {
-        next(error);
-      }
-    });
-
-    app.post("/api/extension/commands/:id/complete", (req, res, next) => {
-      try {
-        this.options.extensionBridge.completeCommand(req.params.id, req.body?.result);
-        res.json({ ok: true });
-      } catch (error) {
-        next(error);
-      }
-    });
-
-    app.post("/api/extension/commands/:id/fail", (req, res, next) => {
-      try {
-        this.options.extensionBridge.failCommand(
-          req.params.id,
-          String(req.body?.message ?? "Extension browser command failed")
-        );
-        res.json({ ok: true });
-      } catch (error) {
-        next(error);
-      }
-    });
-
-    app.get("/api/extension/lab/commands/next", (req, res, next) => {
-      try {
-        const clientId = String(req.query.clientId ?? "");
-        const command = this.options.extensionBridge.nextLabCommand(clientId);
-        if (!command) {
-          res.status(204).send();
-          return;
-        }
-        res.json(command);
-      } catch (error) {
-        next(error);
-      }
-    });
-
-    app.post("/api/extension/lab/commands/:id/complete", (req, res, next) => {
-      try {
-        this.options.extensionBridge.completeLabCommand(req.params.id, req.body?.result);
-        res.json({ ok: true });
-      } catch (error) {
-        next(error);
-      }
-    });
-
-    app.post("/api/extension/lab/commands/:id/fail", (req, res, next) => {
-      try {
-        this.options.extensionBridge.failLabCommand(
-          req.params.id,
-          String(req.body?.message ?? "Extension Workflow Lab command failed")
-        );
-        res.json({ ok: true });
-      } catch (error) {
-        next(error);
-      }
     });
 
     app.use((error: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {

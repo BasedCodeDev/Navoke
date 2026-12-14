@@ -16,6 +16,33 @@ afterEach(() => {
 });
 
 describe("PluginManager", () => {
+  it("rejects a retired capability before loading code and allows an in-place upgrade", async () => {
+    const root = tempDir("navoke-upgrade-");
+    const manager = new PluginManager(root);
+    const source = createPluginSource("vendor.example", "0.1.0", "vendor.example.workflow");
+    const file = path.join(source, "plugin.json");
+    const manifest = JSON.parse(fs.readFileSync(file, "utf8"));
+    fs.writeFileSync(file, JSON.stringify({ ...manifest, capabilities: ["extension.browser"] }));
+    await expect(manager.installFromPath(source)).rejects.toThrow(/Install an updated plugin/);
+    fs.cpSync(source, path.join(manager.rootDir, manifest.id, manifest.version), { recursive: true });
+    await manager.reload();
+    expect(manager.listPlugins()[0].error).toContain("Install an updated plugin");
+    expect(manager.listWorkflowRegistrations()).toHaveLength(0);
+    await manager.installFromPath(createPluginSource(manifest.id, "0.2.0", "vendor.example.workflow"));
+    expect(manager.listWorkflowRegistrations()[0].plugin.version).toBe("0.2.0");
+  });
+
+  it("recognizes older workflows that declared only browser routing in the UI", async () => {
+    const manager = new PluginManager(tempDir("navoke-upgrade-"));
+    const source = createPluginSource("vendor.example", "0.1.0", "vendor.example.workflow");
+    const entry = path.join(source, "dist", "index.js");
+    fs.writeFileSync(entry, fs.readFileSync(entry, "utf8").replace("inputFields: []", 'inputFields: [], uiCapabilities: ["extension.tabRouting"]'));
+    fs.cpSync(source, path.join(manager.rootDir, "vendor.example", "0.1.0"), { recursive: true });
+    await manager.reload();
+    expect(manager.listPlugins()[0].error).toContain("Install an updated plugin");
+    expect(manager.listWorkflowRegistrations()).toHaveLength(0);
+  });
+
   it("validates plugin manifests", () => {
     expect(
       pluginManifestSchema.safeParse({

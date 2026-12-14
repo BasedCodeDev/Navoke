@@ -6,7 +6,6 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, Notification, shell } from "
 import { AgentSetupManager, type AgentSetupPreferences, type AgentSetupTarget } from "./agentSetup";
 import { ApiServer } from "./api/server";
 import { SqliteStore } from "./db/sqliteStore";
-import { extensionBridge } from "./extension/extensionBridge";
 import { WorkflowLab } from "./lab/workflowLab";
 import * as githubSource from "./plugins/githubSource";
 import { PluginManager } from "./plugins/pluginManager";
@@ -38,7 +37,6 @@ interface AppConfig {
   projectDialogCancelled?: boolean;
   platform: NodeJS.Platform;
   pluginRootDir: string | null;
-  browserExtensionDir: string | null;
 }
 
 let mainWindow: BrowserWindow | null = null;
@@ -118,7 +116,6 @@ function getConfig(): AppConfig {
     recentProjects: getRecentProjects(),
     platform: process.platform,
     pluginRootDir: pluginManager?.rootDir ?? null,
-    browserExtensionDir: resolveBundledResourceDir("extension") ?? null
   };
 }
 
@@ -148,7 +145,7 @@ async function openProject(projectDir: string): Promise<AppConfig> {
   const manualWaitNotifications = attachManualWaitNotifications(eventBus, store, {
     notify: showManualWaitNotification
   });
-  const workflowLab = new WorkflowLab(paths, extensionBridge);
+  const workflowLab = new WorkflowLab(paths);
   const apiServer = new ApiServer({
     store,
     runner,
@@ -157,7 +154,6 @@ async function openProject(projectDir: string): Promise<AppConfig> {
     plugins: getPluginManager(),
     reloadWorkflows,
     paths,
-    extensionBridge,
     workflowLab
   });
   await apiServer.start();
@@ -184,33 +180,9 @@ function getPluginManager(): PluginManager {
   return pluginManager;
 }
 
-interface BrowserExtensionSetupStatus {
-  firstRunSeen: boolean;
-  directory: string | null;
-  bundledVersion: string | null;
-  error?: string;
-}
-
 function getAgentSetupManager(): AgentSetupManager {
   if (!agentSetupManager) throw new Error("Agent setup is not initialized.");
   return agentSetupManager;
-}
-
-function getBrowserExtensionSetupStatus(): BrowserExtensionSetupStatus {
-  const directory = resolveBundledResourceDir("extension") ?? null;
-  const status: BrowserExtensionSetupStatus = {
-    firstRunSeen: Boolean(settingsStore?.browserExtensionSetupSeen),
-    directory,
-    bundledVersion: null
-  };
-  if (!directory) return { ...status, error: "The bundled browser extension folder is unavailable." };
-  try {
-    const manifest = JSON.parse(fs.readFileSync(path.join(directory, "manifest.json"), "utf8")) as { version?: unknown };
-    if (typeof manifest.version !== "string" || !manifest.version.trim()) throw new Error("manifest version is missing");
-    return { ...status, bundledVersion: manifest.version };
-  } catch (error) {
-    return { ...status, error: `Could not read the bundled extension manifest: ${error instanceof Error ? error.message : String(error)}` };
-  }
 }
 
 async function closeRuntime(): Promise<void> {
@@ -264,14 +236,6 @@ function registerIpc(): void {
   });
 
   handle("agent-setup:dismiss-first-run", () => getAgentSetupManager().dismissFirstRun());
-
-  handle("browser-extension-setup:get-status", () => getBrowserExtensionSetupStatus());
-
-  handle("browser-extension-setup:dismiss-first-run", () => {
-    if (!settingsStore) throw new Error("Application settings are not initialized.");
-    settingsStore.setBrowserExtensionSetupSeen();
-    return getBrowserExtensionSetupStatus();
-  });
 
   handle("window:minimize", (event) => {
     const window = BrowserWindow.fromWebContents(event.sender) ?? mainWindow;

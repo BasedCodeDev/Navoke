@@ -22,7 +22,6 @@ test("integrated browser isolates guests, transfers files and reuses only unclea
     const page = await app.firstWindow();
     await page.evaluate(async dir => {
       await window.navoke.dismissFirstRunAgentSetup();
-      await window.navoke.dismissFirstRunBrowserExtensionSetup();
       if (!(await window.navoke.getConfig()).projectDir) await window.navoke.openProject(dir);
     }, project);
     await page.reload();
@@ -114,7 +113,6 @@ test("SDK run owns one visible tab and saves its download without a separate bro
     const page = await app.firstWindow();
     const { apiBaseUrl } = await page.evaluate(async dir => {
       await window.navoke.dismissFirstRunAgentSetup();
-      await window.navoke.dismissFirstRunBrowserExtensionSetup();
       return window.navoke.openProject(dir);
     }, project);
     await page.reload();
@@ -155,6 +153,10 @@ test("SDK run owns one visible tab and saves its download without a separate bro
       }
     }
     expect(await page.evaluate(async url => (await fetch(url + "/api/runs")).status, apiBaseUrl)).toBe(200);
+    expect(await page.evaluate(() => Object.keys(window.navoke).some(name => /extension/i.test(name)))).toBe(false);
+    expect(await (await request.get(apiBaseUrl + "/api/system")).json()).not.toHaveProperty("extension");
+    expect((await request.get(apiBaseUrl + "/api/extension/status")).status()).toBe(404);
+    expect((await request.post(apiBaseUrl + "/api/extension/heartbeat", { data: {} })).status()).toBe(404);
     await post("plugins/install", { path: path.resolve("tests/e2e/fixtures/integrated-plugin") });
     const local = await post("runs", { workflowId: "navoke.test.integrated", input: { file, local: true } });
     await expect.poll(async () => {
@@ -178,6 +180,7 @@ test("SDK run owns one visible tab and saves its download without a separate bro
     const sessions = await (await request.get(apiBaseUrl + "/api/lab/sessions")).json();
     expect(sessions).toHaveLength(1);
     const inspect = "lab/sessions/" + sessions[0].id + "/inspect";
+    expect(sessions[0].mode).toBe("integrated");
     const inspection = await post(inspect);
     const guestScript = (script: string) => app.evaluate(async ({ webContents }, source) => {
       const studio = webContents.getAllWebContents().find(item => item.getURL().startsWith("https://fixture.example/studio"))!;
@@ -216,6 +219,19 @@ test("SDK run owns one visible tab and saves its download without a separate bro
       webContents.getAllWebContents().find(item => item.getURL() === "https://fixture.example/studio")!.close();
     });
     await expect.poll(crashStatus).toBe("cancelled");
+    await expect(address).toHaveValue("https://fixture.example/");
+
+    await click("Workflow Lab");
+    await expect(page.getByLabel("Browser", { exact: true })).toHaveValue("integrated");
+    const lab = await post("lab/sessions", { mode: "integrated", targetUrl: "https://fixture.example/studio" });
+    expect(lab.mode).toBe("integrated");
+    const route = "lab/sessions/" + lab.id;
+    await post(route + "/actions", { action: { kind: "hover", selector: "button" } });
+    await post(route + "/actions", { action: { kind: "attach-file", selector: "input", filePaths: [file] } });
+    expect(await guestScript("document.querySelector('input').files[0].name")).toBe("reference.txt");
+    expect((await post(route + "/wait", { condition: { kind: "document-ready" } })).satisfied).toBe(true);
+    expect((await post(route + "/inspect")).screenshotBase64).toBeTruthy();
+    expect((await request.delete(apiBaseUrl + "/api/" + route)).ok()).toBeTruthy();
     await expect(address).toHaveValue("https://fixture.example/");
   } finally {
     await app.close();

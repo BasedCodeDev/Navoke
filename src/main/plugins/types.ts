@@ -10,7 +10,14 @@ const relativeEntrypointSchema = z.string().min(1).refine((value) => !value.star
   message: "Entrypoint must be a relative path."
 });
 
-export const workflowPluginCapabilitySchema = z.enum(["filesystem.artifacts", "browser", "extension.browser"]);
+export const RETIRED_BROWSER_MESSAGE =
+  "This plugin requires the retired Chrome extension. Install an updated plugin supporting Navoke’s integrated browser.";
+
+export const workflowPluginCapabilitySchema = z.enum(["filesystem.artifacts", "browser"], {
+  errorMap: (_issue, ctx) => ({
+    message: ctx.data === "extension.browser" ? RETIRED_BROWSER_MESSAGE : ctx.defaultError
+  })
+});
 
 export const pluginManifestSchema = z.object({
   id: pluginIdSchema,

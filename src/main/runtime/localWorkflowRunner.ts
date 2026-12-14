@@ -177,6 +177,17 @@ export class LocalWorkflowRunner {
     return existing;
   }
 
+  canResumeFailed(run: RunRecord): boolean {
+    if (run.status !== "failed") return false;
+    try {
+      const workflow = this.getRegistrationForRun(run).definition;
+      return !!workflow.canResumeFailedRun?.(run) && workflow.inputSchema.safeParse(run.input).success;
+    } catch {
+      // History remains readable when the original plugin is unavailable.
+      return false;
+    }
+  }
+
   resume(runId: string): RunRecord {
     const running = this.running.get(runId);
     if (running?.resume) {

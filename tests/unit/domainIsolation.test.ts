@@ -8,7 +8,6 @@ describe("core domain isolation", () => {
   it("keeps vendor-specific automation knowledge out of core source and generic tests", () => {
     const targets = [
       path.join(repoRoot, "src"),
-      path.join(repoRoot, "extension"),
       path.join(repoRoot, "scripts"),
       path.join(repoRoot, "tests", "unit"),
       path.join(repoRoot, "package.json"),

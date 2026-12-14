@@ -22,6 +22,7 @@
     "start:core": "npm run build:core && electron dist/main/main.js --no-workflow-plugins",
     "test:e2e:core": "npm run build:core && playwright test --grep plugin-free",
     "build:site": "vite build --config website/vite.config.ts",
+    "prebuild:main": "node -e \"require('node:fs').rmSync('dist/main',{recursive:true,force:true})\"",
     "build:main": "tsc -p tsconfig.main.json && tsc -p tsconfig.preload.json",
     "build:cli": "tsc -p tsconfig.cli.json",
     "prepare:browser:win": "cross-env PLAYWRIGHT_BROWSERS_PATH=.playwright-browsers playwright install chromium",

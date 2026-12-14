@@ -67,7 +67,6 @@ jobs:
           $executable = Join-Path $installDir 'Navoke.exe'
           $requiredPaths = @(
             $executable,
-            (Join-Path $installDir 'resources\extension\manifest.json'),
             (Join-Path $installDir 'resources\playwright-browsers')
           )
           foreach ($requiredPath in $requiredPaths) {
@@ -76,6 +75,9 @@ jobs:
             }
           }
 
+          if (Test-Path (Join-Path $installDir 'resources\extension')) {
+            throw "Retired browser resources found in package."
+          }
           node scripts/smoke-windows-package.cjs $executable
           if ($LASTEXITCODE -ne 0) { throw "Packaged smoke test failed." }
           $env:NAVOKE_TEST_EXECUTABLE = $executable
