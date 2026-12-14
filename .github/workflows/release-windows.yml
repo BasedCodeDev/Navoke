@@ -1,12 +1,14 @@
 name: Release Windows installer
 
 on:
+  pull_request:
+    branches: [main]
   push:
     tags:
       - "v*.*.*"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   release-windows:
@@ -26,6 +28,7 @@ jobs:
           cache: npm
 
       - name: Validate release tag
+        if: github.event_name == 'push'
         shell: pwsh
         run: |
           $package = Get-Content package.json -Raw | ConvertFrom-Json
@@ -58,6 +61,7 @@ jobs:
             throw "Expected exactly one x64 installer, found $($installer.Count)."
           }
 
+          Write-Host "Installer size in bytes $($installer[0].Length)"
           $installDir = Join-Path $env:RUNNER_TEMP 'NavokeInstall'
           $process = Start-Process -FilePath $installer[0].FullName -ArgumentList '/S', "/D=$installDir" -WindowStyle Hidden -Wait -PassThru
           if ($process.ExitCode -ne 0) {
@@ -93,26 +97,41 @@ jobs:
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v7
         with:
-          name: navoke-windows-${{ github.ref_name }}
+          name: navoke-windows-${{ github.sha }}
           path: |
             ${{ steps.package.outputs.installer }}
             ${{ steps.package.outputs.checksum }}
           if-no-files-found: error
 
+  draft:
+    needs: release-windows
+    if: github.event_name == 'push'
+    permissions:
+      contents: write
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: navoke-windows-${{ github.sha }}
+          path: release
       - name: Create draft GitHub release
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
-          INSTALLER: ${{ steps.package.outputs.installer }}
-          CHECKSUM: ${{ steps.package.outputs.checksum }}
         run: |
           $tag = $env:GITHUB_REF_NAME
+          $env:INSTALLER = "release/Navoke-Setup-$($tag.Substring(1))-x64.exe"
+          $env:CHECKSUM = "$env:INSTALLER.sha256"
           $PSNativeCommandUseErrorActionPreference = $false
-          gh release view $tag 2>$null | Out-Null
+          $draft = gh release view $tag --json isDraft --jq .isDraft 2>$null
           if ($LASTEXITCODE -eq 0) {
+            if ($draft -ne 'true') { throw "Refusing to replace assets on published release $tag." }
             gh release upload $tag $env:INSTALLER $env:CHECKSUM --clobber
           } else {
-            gh release create $tag $env:INSTALLER $env:CHECKSUM --draft --generate-notes --title "Navoke $tag" --notes "Unsigned Windows prerelease. Windows SmartScreen may request confirmation before installation."
+            gh release create $tag $env:INSTALLER $env:CHECKSUM --draft --verify-tag --title "Navoke $tag" --notes-file "Docs/release-$($tag.Substring(1)).md"
           }
           if ($LASTEXITCODE -ne 0) {
             throw "Could not create or update release $tag."

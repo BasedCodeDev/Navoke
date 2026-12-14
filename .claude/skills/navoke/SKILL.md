@@ -97,7 +97,7 @@ Use `--name <name>` when a human-readable run name helps identify the output in 
 
 For `navoke.chatgpt.extension-image-prompt`, build CLI JSON with a single non-empty `prompt` string. For `navoke.chatgpt.extension-image-prompt-transform`, build CLI JSON with one source image path in `image` plus a single non-empty `prompt` string.
 
-ChatGPT plugin 0.2.0 retains the workflow IDs. Its default `"mode": "manual"` opens a shared-session tab in Navoke. Let the user sign in, attach the listed files, send the displayed text and save each image. Resume opens an image picker. Never automate ChatGPT output collection. Only use `"mode": "api"` for authorized, separately billed Images API requests. Use the Navoke process environment for OPENAI_API_KEY. Never put credentials in run inputs.
+ChatGPT plugin 0.3.0 retains the workflow IDs. Its default `"mode": "manual"` opens a shared-session tab in Navoke. Let the user sign in, attach the listed files, send the displayed text and save each image. Resume opens an image picker. Never automate ChatGPT output collection. Only use `"mode": "api"` for authorized, separately billed Images API requests. Use the Navoke process environment for OPENAI_API_KEY. Never put credentials in run inputs.
 
 ```json
 {

@@ -22,7 +22,7 @@ The two Lab action logs show one submission per phase. Studio's displayed allowa
 
 ## Release verification on 15 December 2026
 
-The Navoke and Hunyuan feature branches ship separately. Install the updated desktop application first, then install Hunyuan 0.5.4 from its own repository. Finish existing runs before updating. Local updates activate a single version and retain the previous version for rollback. Use the reviewed GitHub flow for GitHub installations. Existing pinned run configurations may require the matching plugin version.
+The Navoke and Hunyuan feature branches ship separately. Install the updated desktop application first, then install Hunyuan 0.6.0 from its own repository. Finish existing runs before updating. Local updates activate a single version and retain the previous version for rollback. Use the reviewed GitHub flow for GitHub installations. Existing pinned run configurations may require the matching plugin version.
 
 The Linux unpacked application reopened the existing browser session and reached Studio generation controls without prompting for sign-in. The desktop tests separately verify persisted cookies, local storage and clearing. The 0.5.4 offline Studio fixture exercised the complete workflow in source and packaged builds using the watchtower references and the original GLB. The result matched the SHA-256 above. The fixture intercepted HTTPS, registered one model and recorded one submission per stage. No new remote job was submitted. The live run above remains the evidence for provider processing.
 
@@ -44,7 +44,7 @@ The adapter maps downloads from that tab alone into Playwright's temporary downl
 
 ### Recovery and data protection
 
-The 0.5.3 recovery input used in the historical proof cannot safely be replayed. Version 0.5.4 accepts a continuation only when a matching one-use record exists in the project, the references and profile match, and the user verifies the original asset and its history. Consult the Hunyuan repository for exact inputs. Resubmitting a run starts at the beginning and may spend credits. Cancellation ends local automation and cannot retract a remote request.
+The 0.5.3 recovery input used in the historical proof cannot safely be replayed. Version 0.6.0 accepts a continuation only when a matching one-use record exists in the project, the references and profile match, and the user verifies the original asset and its history. Consult the Hunyuan repository for exact inputs. Resubmitting a run starts at the beginning and may spend credits. Cancellation ends local automation and cannot retract a remote request.
 
 The trusted shell adds a runtime key in the main process to local API requests, including images and event streams. Native CLI clients remain trusted local processes. Only install trusted plugins. Installed plugins execute locally with privileges and shared browser access. Keep credentials out of workflow inputs and Lab actions. Authentication detection and masking reduce diagnostic exposure but cannot guarantee every site's private content is hidden.
 

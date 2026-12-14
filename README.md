@@ -25,12 +25,16 @@ npm run dev
 
 Project metadata is persisted locally in SQLite under `.navoke`, while each run keeps its own project-root folder and registered artifacts.
 
+### Upgrading to 0.3.0
+
+Finish outstanding runs first. Upgrade and restart Navoke before updating plugins. Hunyuan 0.6.0, ChatGPT 0.3.0 and Model Renderer 0.3.0 require plugin API 2. The Chrome extension has been retired. ChatGPT browser steps now require manual participation. Optional API mode is billed separately. See the [release and migration notes](Docs/release-0.3.0.md).
+
 ### Run on Linux
 
-A packaged Linux installer is coming soon. To run v0.2.0 from source, install Git and Node.js 22 with npm, then clone the release.
+A packaged Linux installer is coming soon. To run v0.3.0 from source, install Git and Node.js 22 with npm, then clone the release.
 
 ```bash
-git clone --branch v0.2.0 --depth 1 https://github.com/BasedCodeDev/Navoke.git
+git clone --branch v0.3.0 --depth 1 https://github.com/BasedCodeDev/Navoke.git
 cd Navoke
 ```
 
@@ -60,7 +64,7 @@ For troubleshooting, `npm run start:core` starts Navoke with `--no-workflow-plug
 
 ## Windows installer
 
-[Download Navoke v0.2.0 for Windows x64](https://github.com/BasedCodeDev/Navoke/releases/download/v0.2.0/Navoke-Setup-0.2.0-x64.exe) or [view release notes and checksum](https://github.com/BasedCodeDev/Navoke/releases/tag/v0.2.0). The installer is unsigned, so Windows SmartScreen may ask you to confirm that you want to run it. The installer includes the Chromium runtime used by Playwright workflows. Install workflow plugins separately.
+[Download Navoke v0.3.0 for Windows x64](https://github.com/BasedCodeDev/Navoke/releases/latest) or [view release notes](https://github.com/BasedCodeDev/Navoke/blob/main/Docs/release-0.3.0.md). The installer is unsigned, so Windows SmartScreen may ask you to confirm that you want to run it. The installer includes the Chromium runtime used by Playwright workflows. Install workflow plugins separately.
 
 The Chrome extension has been retired. Upgrade affected plugins under **Plugins** before creating runs. Existing history and artifacts remain accessible. Navoke does not change your Chrome installation.
 
@@ -231,7 +235,7 @@ For workflow input, create a JSON file that matches the selected workflow's sche
 }
 ```
 
-ChatGPT plugin 0.2.0 retains the workflow IDs. Its default `"mode": "manual"` opens a shared-session tab in Navoke. Let the user sign in, attach the listed files, send the displayed text and save each image. Resume opens an image picker. Never automate ChatGPT output collection. Only use `"mode": "api"` for authorized, separately billed Images API requests. Use the Navoke process environment for OPENAI_API_KEY. Never put credentials in run inputs.
+ChatGPT plugin 0.3.0 retains the workflow IDs. Its default `"mode": "manual"` opens a shared-session tab in Navoke. Let the user sign in, attach the listed files, send the displayed text and save each image. Resume opens an image picker. Never automate ChatGPT output collection. Only use `"mode": "api"` for authorized, separately billed Images API requests. Use the Navoke process environment for OPENAI_API_KEY. Never put credentials in run inputs.
 
 For one-off ChatGPT image generation, `navoke.chatgpt.extension-image-prompt` requires `prompt`, while `navoke.chatgpt.extension-image-prompt-transform` accepts one source image path in `image` plus `prompt`:
 

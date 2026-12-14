@@ -1,13 +1,13 @@
 # Integrated Chromium plugin migration
 
-Upgrade the desktop app before the plugins. The updated plugins retain their workflow IDs and ship compiled dist files in separate repositories. Finish active jobs before changing versions. Navoke pins failed runs to their original plugin version. Use rollback to resume an older run. A fresh submission can repeat paid work.
+Upgrade to Navoke 0.3.0 or later before installing these API 2 plugins. The updated plugins retain their workflow IDs and ship compiled dist files in separate repositories. Finish active jobs before changing versions. Navoke pins failed runs to their original plugin version. Use rollback to resume an older run. A fresh submission can repeat paid work.
 
 | Plugin | Execution | Session and output |
 | --- | --- | --- |
-| Hunyuan 0.5.4 | Select integrated browser or set `profileName` to `navoke-integrated` | Visible shared-session tab with Playwright attached to that tab. The plugin validates and registers its GLB. Named profiles retain the separate backend. |
-| ChatGPT 0.2.0 | Default manual mode for all four workflows | The user signs in, attaches files, sends text and saves results. Resume opens a picker. Navoke imports each selected image and creates the manifest. |
-| ChatGPT 0.2.0 | Explicit API mode | Sends prompts and images to the separately billed [Images API](https://developers.openai.com/api/docs/guides/image-generation). No browser or ChatGPT subscription credentials are used. |
-| Model Renderer 0.2.0 | Render and geometry analysis | One isolated offscreen page per operation. Three.js loads OBJ or FBX assets from disk, including extracted ZIPs. No login or background server. |
+| Hunyuan 0.6.0 | Select integrated browser or set `profileName` to `navoke-integrated` | Visible shared-session tab with Playwright attached to that tab. The plugin validates and registers its GLB. Named profiles retain the separate backend. |
+| ChatGPT 0.3.0 | Default manual mode for all four workflows | The user signs in, attaches files, sends text and saves results. Resume opens a picker. Navoke imports each selected image and creates the manifest. |
+| ChatGPT 0.3.0 | Explicit API mode | Sends prompts and images to the separately billed [Images API](https://developers.openai.com/api/docs/guides/image-generation). No browser or ChatGPT subscription credentials are used. |
+| Model Renderer 0.3.0 | Render and geometry analysis | One isolated offscreen page per operation. Three.js loads OBJ or FBX assets from disk, including extracted ZIPs. No login or background server. |
 
 ## Browser SDK
 
@@ -16,7 +16,7 @@ Upgrade the desktop app before the plugins. The updated plugins retain their wor
 - For local rendering use `evaluateLocalPage({ html, roots, width, height, signal }, fn, input)`. The async function runs in the document without Node or a preload. Use JSON inputs and a self-contained function without captured variables. Each root maps a URL prefix to a directory. Supply only the required assets. The handler checks resolved paths and symlinks. External requests, pop-ups, permissions and downloads are denied. A two-minute deadline bounds page execution. Completion, error and cancellation release the page and clear session data.
 - Plugins are trusted local code. Review them before installation. Website sandboxing does not sandbox a plugin running in Electron main. An environment API key is visible to trusted code in that process.
 
-The [ChatGPT terms](https://openai.com/policies/terms-of-use/) restrict automated extraction. No website output scraping or extension fallback is used by ChatGPT 0.2.0. API mode uses [GPT Image 2.6 Sunburst](https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst) with OPENAI_API_KEY in the desktop environment. It includes setup instructions with each independent request. It cannot reproduce conversation history. Each sequence step uses its predecessor's saved image. An interrupted registration can reuse the pending file. If an API submission has an unknown outcome, check billing before explicitly authorizing another request. Cancellation cannot recall a remote submission.
+The [ChatGPT terms](https://openai.com/policies/terms-of-use/) restrict automated extraction. No website output scraping or extension fallback is used by ChatGPT 0.3.0. API mode uses [GPT Image 2.6 Sunburst](https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst) with OPENAI_API_KEY in the desktop environment. It includes setup instructions with each independent request. It cannot reproduce conversation history. Each sequence step uses its predecessor's saved image. An interrupted registration can reuse the pending file. If an API submission has an unknown outcome, check billing before explicitly authorizing another request. Cancellation cannot recall a remote submission.
 
 ## Compatibility and packaging
 
@@ -60,3 +60,16 @@ The desktop build clears its generated main-process output before compiling so i
 A separate Linux upgrade check opened copies of two pre-removal projects with no workflow plugins installed. The local API returned 13 completed runs and 46 artifacts. All outputs matched the original files byte for byte. The copied run-input manifests differed only by the expected relocation of project paths. All eight current first-party workflows then registered together.
 
 The remaining retirement-specific references are upgrade diagnostics, absence tests, distribution guards and migration history. Continuing to use historical workflow IDs does not require any legacy browser software. On a machine that still has the old add-on, the user can remove it independently through Chrome.
+
+## 0.3.0 release checks
+
+The Linux x64 candidate used cached Electron 41.5.0 and Playwright 1.59.1. The unpacked directory was about 1.1 GiB, including 630 MiB of Playwright browser resources. This is not an installer size. The archive and compiled application scripts passed the retirement checks.
+
+A temporary profile created with the 0.2.0 source build and the three previous main-branch plugins reopened in the packaged candidate. Recent project and agent settings persisted. ChatGPT 0.1.0 displayed an upgrade instruction. Hunyuan 0.5.1 and Model Renderer 0.1.0 loaded. Updating all three packages restored eight workflows across a restart. The packaged fixtures covered inspection and Studio export using the archived GLB, four manual ChatGPT paths with simulated selections, four mocked API paths, and both renderer workflows. No new service job was submitted.
+
+### Publication checklist
+
+1. After approval, run the desktop pull request against main. Require the Windows build, clean install, smoke test, packaged browser checks and checksum artifact. Test an in-place upgrade from 0.2.0 on Windows with a backed-up project. Confirm startup, plugin updates, sign-in persistence, Workflow Lab, a visible textured render, and no stale extension resources. Verify the installer size and checksum. Windows and physical GPU coverage remain outstanding.
+2. Coordinate the website rollout. A push to desktop main deploys Pages. Hold that deployment until the release and plugins are available. Merge the reviewed desktop branch, tag its release commit v0.3.0 and run the tag workflow. Check the draft notes, installer and SHA-256 before publishing the desktop.
+3. Immediately update the plugin main branches, starting with ChatGPT to restore the retired workflows, then Hunyuan and Model Renderer. The plugin installer reads main directly. Tag the corresponding commits v0.3.0, v0.6.0 and v0.3.0 respectively. Verify the reviewed commits and manifests through Plugins in a fresh profile and on an upgrade. Check all eight workflows, then release the Pages deployment and verify download links.
+4. If a plugin update fails, retain the working revision and investigate. Rolling ChatGPT back to an extension-dependent version cannot restore automation. For a full rollback, use the backed-up profile and matching previous desktop and plugins. Never restart an uncertain billed job as an installation check.
