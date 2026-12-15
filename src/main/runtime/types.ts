@@ -163,9 +163,7 @@ export interface WorkflowRunPresentation {
 }
 
 export type WorkflowUiCapability =
-  | "extension.tabRouting"
-  | "extension.focusTarget"
-  | "browser.profile";
+  | "browser.profile" | "browser.integrated";
 
 export interface WorkflowManifest {
   aliases?: string[];
@@ -216,7 +214,7 @@ export interface WorkflowDefinition<TInput = unknown, TOutput = unknown> {
 
 export type PluginSource = "builtin" | "user";
 
-export type WorkflowPluginCapability = "filesystem.artifacts" | "browser" | "extension.browser";
+export type WorkflowPluginCapability = "filesystem.artifacts" | "browser";
 
 export interface WorkflowPluginMetadata {
   id: string;

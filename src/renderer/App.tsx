@@ -1,3 +1,4 @@
+import { BrowserPanel } from "./components/BrowserPanel";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
@@ -40,7 +41,6 @@ import {
   createRun,
   deleteRun,
   deleteWorkflowLibraryEntry,
-  focusExtensionClient,
   getConfig,
   getRun,
   getSystemInfo,
@@ -54,7 +54,6 @@ import {
   listRuns,
   listWorkflows,
   listWorkflowLibraryEntries,
-  openExtensionTab,
   openProject,
   pauseRun,
   renameProject,
@@ -116,9 +115,6 @@ import {
   stringifyJsonFieldValue,
   type WorkflowFormValues
 } from "@/lib/workflowForm";
-import { isRecoverableFailedExtensionRun, resolveExtensionFocusTarget } from "@/lib/extensionTabFocus";
-import { resolveExtensionTabSelection } from "@/lib/extensionTabRouting";
-import { browserExtensionConnection, browserExtensionFirstRunAction, type BrowserExtensionConnection } from "@/lib/browserExtensionSetup";
 import { activeCliAgentRuns, isCliRun, runOriginCommand, runOriginLabel } from "@/lib/runOrigin";
 import { runArtifactCountChips } from "@/lib/runArtifactSummary";
 import { runPromptInputSummary, type RunPromptInputSummaryItem } from "@/lib/runInputSummary";
@@ -149,47 +145,7 @@ function workflowHasCapability(workflow: WorkflowSummary | undefined, capability
   return Boolean(workflow?.manifest.uiCapabilities?.includes(capability));
 }
 
-const NEW_EXTENSION_TAB_VALUE = "__new_extension_tab__";
-const EXTENSION_TAB_ROUTING_PARAM = "navoke-tab";
 const APP_ICON_SRC = "./assets/app-icon.png";
-
-type ExtensionTabInput =
-  | { mode: "existing"; clientId: string; url?: string; title?: string }
-  | { mode: "new"; routingToken: string; url?: string; title?: string; openMode?: "window" | "tab" };
-
-function createRoutingToken(): string {
-  return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-}
-
-function buildNewExtensionTabUrl(targetUrl: string | undefined, routingToken: string): string {
-  const url = new URL(targetUrl?.trim() || "about:blank");
-  url.hash = `${EXTENSION_TAB_ROUTING_PARAM}=${encodeURIComponent(routingToken)}`;
-  return url.toString();
-}
-
-function buildExtensionTabInput(
-  selection: string,
-  clients: SystemInfo["extension"]["connectedClients"] = [],
-  targetUrl?: string,
-  openMode: "window" | "tab" = "window"
-): ExtensionTabInput {
-  if (selection && selection !== NEW_EXTENSION_TAB_VALUE) {
-    const client = clients.find((candidate) => candidate.id === selection);
-    return {
-      mode: "existing",
-      clientId: selection,
-      ...(client?.url ? { url: client.url } : {}),
-      ...(client?.title ? { title: client.title } : {})
-    };
-  }
-  const routingToken = createRoutingToken();
-  return { mode: "new", routingToken, url: buildNewExtensionTabUrl(targetUrl, routingToken), openMode };
-}
-
-function extensionTabOptionLabel(client: SystemInfo["extension"]["connectedClients"][number]): string {
-  const label = client.title || client.url || "Browser tab";
-  return `${label} (${client.status || "ready"})`;
-}
 
 type RunWorkflowAvailability =
   | { status: "available"; message: string; workflow: WorkflowSummary }
@@ -267,20 +223,22 @@ export default function App(): JSX.Element {
   const [agentSetupOpen, setAgentSetupOpen] = useState(false);
   const [agentSetupPromptHandled, setAgentSetupPromptHandled] = useState(false);
   const [agentSetupErrors, setAgentSetupErrors] = useState<string[]>([]);
-  const [browserSetupOpen, setBrowserSetupOpen] = useState(false);
-  const [browserSetupPromptHandled, setBrowserSetupPromptHandled] = useState(false);
-  const [browserSetupGraceElapsed, setBrowserSetupGraceElapsed] = useState(false);
   const [selectedWorkflowId, setSelectedWorkflowId] = useState("");
-  const [workspaceView, setWorkspaceView] = useState<"runs" | "lab" | "plugins">("runs");
+  const [workspaceView, setWorkspaceView] = useState<"runs" | "lab" | "plugins" | "browser">("runs");
+  useEffect(() => window.navoke.onShowBrowser(() => {
+    setSelectedRunId(null);
+    setLibraryDrawerOpen(false);
+    setWorkspaceView("browser");
+  }), []);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [name, setName] = useState("");
+  const [standalone, setStandalone] = useState<WorkflowFormValues>({});
   const [workflowValues, setWorkflowValues] = useState<WorkflowFormValues>({});
-  const [extensionTabSelection, setExtensionTabSelection] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<{ title: string; message: string } | null>(null);
-  const [newRunFocusError, setNewRunFocusError] = useState<string | null>(null);
   const [showProjectLanding, setShowProjectLanding] = useState(false);
   const [newRunModalMode, setNewRunModalMode] = useState<"fresh" | "resubmit" | "library" | null>(null);
+  const [confirmedFreshRun, setConfirmedFreshRun] = useState(false);
   const [resubmitSourceRun, setResubmitSourceRun] = useState<RunRecord | null>(null);
   const [librarySourceEntry, setLibrarySourceEntry] = useState<WorkflowLibraryEntry | null>(null);
   const [libraryDrawerOpen, setLibraryDrawerOpen] = useState(false);
@@ -294,10 +252,6 @@ export default function App(): JSX.Element {
     queryKey: ["agent-setup"],
     queryFn: () => window.navoke.getAgentSetupStatus(),
     refetchInterval: 30_000
-  });
-  const browserSetupQuery = useQuery({
-    queryKey: ["browser-extension-setup"],
-    queryFn: () => window.navoke.getBrowserExtensionSetupStatus()
   });
   const hasProject = Boolean(configQuery.data?.apiBaseUrl && configQuery.data.projectDir);
   const apiBaseUrl = configQuery.data?.apiBaseUrl ?? "";
@@ -320,7 +274,6 @@ export default function App(): JSX.Element {
     enabled: hasProject,
     refetchInterval: hasProject ? 5_000 : false
   });
-  const browserConnection = browserExtensionConnection(browserSetupQuery.data, systemQuery.data, apiBaseUrl);
   const selectedRunQuery = useQuery({
     queryKey: ["run", apiBaseUrl, selectedRunId],
     queryFn: () => getRun(selectedRunId!),
@@ -368,32 +321,6 @@ export default function App(): JSX.Element {
 
   useEffect(() => {
     if (!hasProject) return;
-    const timeout = window.setTimeout(() => setBrowserSetupGraceElapsed(true), 8_000);
-    return () => window.clearTimeout(timeout);
-  }, [hasProject]);
-
-  useEffect(() => {
-    const action = browserExtensionFirstRunAction({
-      hasProject,
-      graceElapsed: browserSetupGraceElapsed,
-      promptHandled: browserSetupPromptHandled,
-      firstRunSeen: browserSetupQuery.data?.firstRunSeen,
-      agentSetupComplete: Boolean(agentSetupQuery.data && (!agentSetupQuery.data.supported || agentSetupQuery.data.firstRunSeen) && !agentSetupOpen),
-      connection: browserConnection
-    });
-    if (action === "wait") return;
-    setBrowserSetupPromptHandled(true);
-    if (action === "mark-seen") {
-      void window.navoke.dismissFirstRunBrowserExtensionSetup()
-        .then((status) => queryClient.setQueryData(["browser-extension-setup"], status))
-        .catch((error) => setActionError({ title: "Could not save browser setup", message: error instanceof Error ? error.message : String(error) }));
-      return;
-    }
-    setBrowserSetupOpen(true);
-  }, [agentSetupOpen, agentSetupQuery.data, browserConnection, browserSetupGraceElapsed, browserSetupPromptHandled, browserSetupQuery.data, hasProject, queryClient]);
-
-  useEffect(() => {
-    if (!hasProject) return;
     let unsubscribe: (() => void) | undefined;
     void subscribeRuntimeEvents(() => {
       void queryClient.invalidateQueries({ queryKey: ["runs"] });
@@ -416,7 +343,8 @@ export default function App(): JSX.Element {
   const workflows = workflowsQuery.data ?? [];
   const plugins = pluginsQuery.data?.plugins ?? [];
   const selectedWorkflow = workflows.find((workflow) => workflow.manifest.id === selectedWorkflowId);
-  const isExtensionWorkflow = workflowHasCapability(selectedWorkflow, "extension.tabRouting");
+  const profileWorkflow = workflowHasCapability(selectedWorkflow, "browser.profile");
+  const integratedProfile = profileWorkflow && workflowValues.profileName === "navoke-integrated";
 
   useEffect(() => {
     if (workflows.length === 0) {
@@ -443,17 +371,12 @@ export default function App(): JSX.Element {
       if (!selectedWorkflow) {
         throw new Error("Install a workflow plugin before starting a run.");
       }
-      const extensionTab =
-        workflowHasCapability(selectedWorkflow, "extension.tabRouting")
-          ? buildExtensionTabInput(extensionTabSelection, compatibleExtensionClients, selectedWorkflow.manifest.targetUrl)
-          : null;
       const workflowInput = buildWorkflowInputFromValues(selectedWorkflow, workflowValues);
-      if (extensionTab) workflowInput.extensionTab = extensionTab;
 
       return createRun({ workflowId: selectedWorkflowId, name, input: workflowInput });
     },
     onSuccess: (run) => {
-      setSelectedRunId(run.id);
+      if (!integratedProfile) setSelectedRunId(run.id);
       setNewRunModalMode(null);
       setResubmitSourceRun(null);
       setLibrarySourceEntry(null);
@@ -543,12 +466,6 @@ export default function App(): JSX.Element {
       })
   });
 
-  const focusNewRunTabMutation = useMutation({
-    mutationFn: focusExtensionClient,
-    onSuccess: () => setNewRunFocusError(null),
-    onError: (error) => setNewRunFocusError(error instanceof Error ? error.message : String(error))
-  });
-
   const selectedRunSummary = (runsQuery.data ?? []).find((run) => run.id === selectedRunId);
   const activeRun = selectedRunQuery.data?.run ?? selectedRunSummary;
   const selectedRunDetailError = selectedRunQuery.error
@@ -559,24 +476,10 @@ export default function App(): JSX.Element {
   const selectedRunIds = new Set([selectedRunId]);
   const cliAgentRuns = useMemo(() => activeCliAgentRuns(runsQuery.data ?? []), [runsQuery.data]);
   const savedRunIds = useMemo(() => savedLibrarySourceRunIds(libraryQuery.data ?? []), [libraryQuery.data]);
-  const extensionClients = systemQuery.data?.extension.connectedClients ?? [];
-  const compatibleExtensionClients = useMemo(() => extensionClients.filter((client) => client.compatible), [extensionClients]);
-  const requiredExtensionProtocol = systemQuery.data?.extension.requiredProtocolVersion ?? 7;
   const activeRunWorkflowAvailability = useMemo(
     () => (activeRun ? resolveRunWorkflowAvailability(activeRun, workflows) : null),
     [activeRun, workflows]
   );
-
-  useEffect(() => {
-    if (!isExtensionWorkflow) return;
-    setExtensionTabSelection((current) => {
-      return resolveExtensionTabSelection(
-        current,
-        compatibleExtensionClients.map((client) => client.id),
-        NEW_EXTENSION_TAB_VALUE
-      );
-    });
-  }, [compatibleExtensionClients, isExtensionWorkflow]);
 
   async function chooseFilesForField(
     fieldName: string,
@@ -627,10 +530,9 @@ export default function App(): JSX.Element {
     const workflow = workflows[0];
     setSelectedWorkflowId(workflow?.manifest.id ?? "");
     setName("");
+    setStandalone({});
     setWorkflowValues(createInitialWorkflowValues(workflow));
-    setExtensionTabSelection("");
     setFormError(null);
-    setNewRunFocusError(null);
     setResubmitSourceRun(null);
     setLibrarySourceEntry(null);
     setResubmitValidation({ status: "idle", files: [] });
@@ -660,10 +562,9 @@ export default function App(): JSX.Element {
   ): void {
     setSelectedWorkflowId(duplicate.workflowId);
     setName(nameOverride);
+    setStandalone({});
     setWorkflowValues(duplicate.values);
-    setExtensionTabSelection(duplicate.extensionTabSelection);
     setFormError(null);
-    setNewRunFocusError(null);
     setWorkspaceView("runs");
     setSelectedRunId(null);
   }
@@ -676,9 +577,7 @@ export default function App(): JSX.Element {
 
     const duplicate = buildDuplicateRunConfiguration(run, {
       workflow: availability.workflow ?? undefined,
-      compatibleClients: compatibleExtensionClients,
       existingRuns: runsQuery.data ?? [],
-      newExtensionTabValue: NEW_EXTENSION_TAB_VALUE
     });
 
     applyNewRunConfigurationToForm(duplicate);
@@ -693,9 +592,7 @@ export default function App(): JSX.Element {
 
     const duplicate = buildDuplicateRunConfiguration(runLike, {
       workflow: availability.workflow ?? undefined,
-      compatibleClients: compatibleExtensionClients,
       existingRuns: runsQuery.data ?? [],
-      newExtensionTabValue: NEW_EXTENSION_TAB_VALUE
     });
 
     applyNewRunConfigurationToForm(duplicate, entry.name);
@@ -717,6 +614,7 @@ export default function App(): JSX.Element {
     setResubmitSourceRun(run);
     setLibrarySourceEntry(null);
     setResubmitValidation(filePaths.length === 0 ? { status: "ready", files: [] } : { status: "checking", files: [] });
+    setConfirmedFreshRun(false);
     setNewRunModalMode("resubmit");
 
     try {
@@ -786,17 +684,6 @@ export default function App(): JSX.Element {
     }
   }
 
-  async function closeBrowserSetup(): Promise<void> {
-    setBrowserSetupOpen(false);
-    if (browserSetupQuery.data?.firstRunSeen) return;
-    try {
-      const status = await window.navoke.dismissFirstRunBrowserExtensionSetup();
-      queryClient.setQueryData(["browser-extension-setup"], status);
-    } catch (error) {
-      setActionError({ title: "Could not save browser setup", message: error instanceof Error ? error.message : String(error) });
-    }
-  }
-
   const showLanding = showProjectLanding || !hasProject;
   const currentProjectDir = configQuery.data?.projectDir ?? "";
   const projectName = configQuery.data?.projectName ?? "Navoke";
@@ -810,7 +697,10 @@ export default function App(): JSX.Element {
       : undefined;
   const reusedFileCount = reusedSourceInput ? collectRunInputFilePaths(reusedSourceInput, reusedWorkflow).length : 0;
   const hasReusedInputValidation = newRunModalMode === "resubmit" || newRunModalMode === "library";
+  const confirmResubmit = newRunModalMode === "resubmit" && profileWorkflow &&
+    resubmitSourceRun?.status !== "completed";
   const canStartNewRun =
+    (!confirmResubmit || confirmedFreshRun) &&
     Boolean(selectedWorkflow) &&
     !createRunMutation.isPending &&
     (!hasReusedInputValidation || canUseReusedInputFiles(resubmitValidation));
@@ -851,28 +741,23 @@ export default function App(): JSX.Element {
         <Input className="h-9" value={name} onChange={(event) => setName(event.target.value)} placeholder="Optional" />
       </div>
 
-      {isExtensionWorkflow ? (
-        <ExtensionTabRoutingPanel
-          clients={extensionClients}
-          requiredProtocolVersion={requiredExtensionProtocol}
-          setupConnection={browserConnection}
-          onOpenSetup={() => setBrowserSetupOpen(true)}
-          value={extensionTabSelection || NEW_EXTENSION_TAB_VALUE}
-          onChange={(value) => {
-            setNewRunFocusError(null);
-            setExtensionTabSelection(value);
-          }}
-          onRefresh={() => void queryClient.invalidateQueries({ queryKey: ["system"] })}
-          onFocusSelected={(clientId) => {
-            setNewRunFocusError(null);
-            focusNewRunTabMutation.mutate(clientId);
-          }}
-          isFocusingSelected={focusNewRunTabMutation.isPending}
-          focusError={newRunFocusError}
-        />
-      ) : null}
-
-      {selectedWorkflow?.manifest.inputFields.map((field) => (
+      {profileWorkflow && (integratedProfile || workflowHasCapability(selectedWorkflow, "browser.integrated")) && (
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={integratedProfile}
+            onChange={event => {
+              const integrated = event.target.checked;
+              if (integrated) setStandalone({ profileName: workflowValues.profileName, headless: workflowValues.headless });
+              setWorkflowValues(current => ({
+                ...current, profileName: integrated ? "navoke-integrated" : standalone.profileName ?? "default",
+                ...(selectedWorkflow?.manifest.inputFields.some(field => field.name === "headless") ?
+                  { headless: integrated ? false : standalone.headless ?? true } : {})
+              }));
+            }} />
+          Use the integrated browser and its saved sign-in (visible tab)
+        </label>
+      )}
+      {selectedWorkflow?.manifest.inputFields.filter(field =>
+        !integratedProfile || !["profileName", "headless"].includes(field.name)).map((field) => (
         <WorkflowInputFieldControl
           key={field.name}
           field={field}
@@ -905,6 +790,12 @@ export default function App(): JSX.Element {
         </div>
       ) : null}
 
+      {confirmResubmit && (
+        <label className="flex items-start gap-2 text-sm">
+          <input type="checkbox" checked={confirmedFreshRun} onChange={event => setConfirmedFreshRun(event.target.checked)} />
+          I checked the service history. Start a new run from the beginning, which may spend additional credits.
+        </label>
+      )}
       <Button className="h-9 w-full" onClick={() => createRunMutation.mutate()} disabled={!canStartNewRun}>
         <Play className="h-4 w-4" />
         {createRunMutation.isPending ? "Starting..." : hasProject ? "Start run" : "Choose project and start"}
@@ -941,9 +832,6 @@ export default function App(): JSX.Element {
                 >
                   {(systemQuery.data?.runner.running ?? 0) > 0 ? <span className="queue-running-indicator" aria-hidden="true" /> : null}
                   Queue: {systemQuery.data?.runner.queued ?? 0} | Running: {systemQuery.data?.runner.running ?? 0}
-                </Badge>
-                <Badge className={cn("border", toneClassNames.info)}>
-                  Extension: {systemQuery.data?.extension.connectedClients.length ?? 0}
                 </Badge>
                 {cliAgentRuns.length > 0 ? (
                   <Badge className={cn("border", toneClassNames.warning)}>CLI agents: {cliAgentRuns.length}</Badge>
@@ -1054,6 +942,16 @@ export default function App(): JSX.Element {
               >
                 Workflow Lab
               </button>
+              <button
+                type="button"
+                onClick={() => setWorkspaceView("browser")}
+                className={cn(
+                  "rounded px-3 py-1.5 text-sm font-medium transition",
+                  workspaceView === "browser" ? "bg-primary text-primary-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
+                )}
+              >
+                Browser
+              </button>
             </div>
             <div className="flex items-center gap-2">
               {workspaceView === "runs" ? (
@@ -1065,9 +963,13 @@ export default function App(): JSX.Element {
             </div>
           </div>
 
+          {workspaceView === "browser" && (
+            <BrowserPanel covered={Boolean(libraryDrawerOpen || newRunModalMode || selectedRunId || deleteRunCandidate ||
+              actionError || agentSetupOpen || themePickerOpen)} />
+          )}
+
           <div className={workspaceView === "lab" ? "min-h-0 flex-1 overflow-hidden" : "hidden"}>
             <WorkflowLabPanel
-              extensionClients={extensionClients}
               hasProject={hasProject}
               apiBaseUrl={apiBaseUrl}
               workflows={workflows}
@@ -1086,11 +988,9 @@ export default function App(): JSX.Element {
               plugins={plugins}
               workflows={workflows}
               rootDir={pluginsQuery.data?.rootDir ?? configQuery.data?.pluginRootDir ?? ""}
-              browserConnection={browserConnection}
               hasProject={hasProject}
               isLoading={pluginsQuery.isLoading}
               key={apiBaseUrl}
-              onBrowserExtensionSetup={() => setBrowserSetupOpen(true)}
               onError={setActionError}
             />
           </div>
@@ -1169,7 +1069,6 @@ export default function App(): JSX.Element {
           run={activeRun}
           artifacts={selectedRunQuery.data?.artifacts ?? []}
           events={selectedRunQuery.data?.events ?? []}
-          extensionClients={extensionClients}
           workflowAvailability={activeRunWorkflowAvailability}
           hasDetails={Boolean(selectedRunQuery.data)}
           isLoading={selectedRunQuery.isLoading}
@@ -1182,7 +1081,6 @@ export default function App(): JSX.Element {
           onResume={(runId) => void resumeRun(runId).then(() => queryClient.invalidateQueries())}
           onCancel={(runId) => void cancelRun(runId).then(() => queryClient.invalidateQueries())}
           onOpenDataFolder={() => window.navoke.openPath(activeRun?.runDir ?? "")}
-          onFocusClient={(clientId) => focusExtensionClient(clientId)}
           onRename={(runId, nextName) => renameRunMutation.mutateAsync({ runId, nextName }).then(() => undefined)}
           onSaveToLibrary={(runId) => saveRunToLibraryMutation.mutate(runId)}
           onDelete={(runId) => {
@@ -1219,16 +1117,6 @@ export default function App(): JSX.Element {
             installAgentSetupMutation.mutate(targets);
           }}
           onClose={(targets) => void closeAgentSetup(targets)}
-        />
-      ) : null}
-      {browserSetupOpen && browserSetupQuery.data ? (
-        <BrowserExtensionSetupModal
-          setup={browserSetupQuery.data}
-          connection={browserConnection}
-          apiBaseUrl={apiBaseUrl}
-          controllers={systemQuery.data?.extension.connectedControllers ?? []}
-          onRefresh={() => void queryClient.invalidateQueries({ queryKey: ["system"] })}
-          onClose={() => void closeBrowserSetup()}
         />
       ) : null}
       {themePickerOpen ? (
@@ -1412,120 +1300,6 @@ function AgentSetupStatusBadge({ status }: { status: NavokeAgentSetupComponentSt
   return <Badge className={cn("shrink-0 border", tone)}>{label}</Badge>;
 }
 
-function BrowserExtensionSetupModal({
-  setup,
-  connection,
-  apiBaseUrl,
-  controllers,
-  onRefresh,
-  onClose
-}: {
-  setup: NavokeBrowserExtensionSetupStatus;
-  connection: BrowserExtensionConnection;
-  apiBaseUrl: string;
-  controllers: SystemInfo["extension"]["connectedControllers"];
-  onRefresh(): void;
-  onClose(): void;
-}): JSX.Element {
-  const [actionError, setActionError] = useState("");
-  const statusLabel: Record<BrowserExtensionConnection, string> = {
-    checking: "Checking connection",
-    unavailable: "Extension files unavailable",
-    "port-mismatch": "Connection blocked by API port",
-    connected: "Connected and current",
-    "different-version": "Connected with a different version",
-    incompatible: "Controller needs an update",
-    "not-detected": "No controller detected"
-  };
-
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
-
-  async function copy(value: string): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(value);
-      setActionError("");
-    } catch (error) {
-      setActionError(`Could not copy text: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-
-  async function openFolder(): Promise<void> {
-    if (!setup.directory) return;
-    try {
-      const error = await window.navoke.openPath(setup.directory);
-      setActionError(error || "");
-    } catch (error) {
-      setActionError(`Could not open folder: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  }
-
-  return (
-    <div className="app-no-drag fixed inset-0 z-[80] flex items-center justify-center bg-slate-950/55 px-4 py-6" onMouseDown={onClose}>
-      <div
-        className="flex max-h-full w-full max-w-2xl flex-col overflow-hidden rounded-lg border border-border bg-background shadow-xl"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="browser-extension-setup-title"
-        onMouseDown={(event) => event.stopPropagation()}
-      >
-        <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4">
-          <div>
-            <h2 id="browser-extension-setup-title" className="text-lg font-semibold">Browser Extension Setup</h2>
-            <p className="mt-1 text-sm text-muted-foreground">Load Navoke’s bundled extension in the Chrome profile you use for workflows.</p>
-          </div>
-          <Button type="button" variant="ghost" size="icon" onClick={onClose} aria-label="Close browser extension setup">
-            <X className="h-4 w-4" />
-          </Button>
-        </div>
-
-        <div className="min-h-0 space-y-4 overflow-y-auto p-5 text-sm">
-          <div className={cn("rounded-md border p-3", connection === "connected" ? toneClassNames.success : connection === "unavailable" || connection === "port-mismatch" ? toneClassNames.danger : toneClassNames.warning)}>
-            <div className="font-medium">{statusLabel[connection]}</div>
-            {connection === "not-detected" ? <p className="mt-1">Navoke has not heard from a browser controller. This does not prove it is uninstalled.</p> : null}
-            {connection === "different-version" ? <p className="mt-1">A compatible controller is connected, but its version differs from the bundled v{setup.bundledVersion}. Reload it in Chrome, then refresh open site tabs. If it still uses an older app folder, remove it and load the folder below.</p> : null}
-            {connection === "incompatible" ? <p className="mt-1">Reload the extension in Chrome and refresh open site tabs. If that fails, load the current folder below.</p> : null}
-            {connection === "connected" ? <p className="mt-1">A compatible browser controller with bundled version v{setup.bundledVersion} is reporting to Navoke.</p> : null}
-            {connection === "port-mismatch" ? <p className="mt-1">Navoke is using {apiBaseUrl}. This extension build connects only to http://127.0.0.1:39201. Free port 39201 and restart Navoke to verify the connection.</p> : null}
-            {connection === "unavailable" ? <p className="mt-1">{setup.error ?? "The bundled extension folder or manifest could not be read."}</p> : null}
-          </div>
-
-          <ol className="list-decimal space-y-3 pl-5">
-            <li>In the intended Chrome profile, open <code>chrome://extensions</code> and enable <strong>Developer mode</strong>.</li>
-            <li>Choose <strong>Load unpacked</strong> and select this folder:
-              <div className="mt-2 break-all rounded-md border border-border bg-card p-2 font-mono text-xs">{setup.directory ?? "Bundled extension folder unavailable"}</div>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <Button type="button" variant="outline" size="sm" onClick={() => void openFolder()} disabled={!setup.directory}><FolderOpen className="h-4 w-4" /> Open folder</Button>
-                <Button type="button" variant="outline" size="sm" onClick={() => void copy(setup.directory!)} disabled={!setup.directory}><Copy className="h-4 w-4" /> Copy folder path</Button>
-                <Button type="button" variant="outline" size="sm" onClick={() => void copy("chrome://extensions")}><Copy className="h-4 w-4" /> Copy Chrome address</Button>
-              </div>
-            </li>
-            <li>Check for a reporting controller here. Refresh any open site tabs before running a workflow. Chrome may ask you to review access to tabs, downloads, debugging, and sites.</li>
-          </ol>
-
-          {controllers.length > 0 ? (
-            <div className="rounded-md border border-border bg-card p-3 text-xs">
-              <div className="font-medium">Reporting controllers</div>
-              {controllers.map((controller) => <div key={controller.id} className="mt-1">v{controller.extensionVersion || "unknown"} · protocol {controller.protocolVersion ?? "unknown"} · {controller.compatible ? "compatible" : "incompatible"}</div>)}
-            </div>
-          ) : null}
-          {actionError ? <div className={cn("rounded-md border p-3 text-xs", toneClassNames.danger)}>{actionError}</div> : null}
-        </div>
-
-        <div className="flex items-center justify-between gap-3 border-t border-border px-5 py-4">
-          <Button type="button" variant="ghost" onClick={onClose}>{connection === "connected" ? "Done" : setup.firstRunSeen ? "Close" : "Not now"}</Button>
-          <Button type="button" variant="outline" onClick={onRefresh}><RefreshCcw className="h-4 w-4" /> Check connection</Button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function AppWindowControls(): JSX.Element | null {
   const controls = window.navoke?.windowControls;
   const [isMaximized, setIsMaximized] = useState(false);
@@ -1599,10 +1373,6 @@ function LocalRuntimeFooter({ config, system }: { config?: NavokeConfig; system?
         <span className="min-w-0 flex-1 truncate">Data: {config?.dataDir || "Choose a project to create .navoke data"}</span>
         <span className="shrink-0 truncate">API: {config?.apiBaseUrl || "Not running"}</span>
         <span className="shrink-0 truncate">Plugins: {system?.plugins?.installed ?? 0}</span>
-        <span className="shrink-0">
-          Extension tabs: {system?.extension.connectedClients.length ?? 0}; compatible: {system?.extension.compatible ?? 0}; controllers:{" "}
-          {system?.extension.compatibleControllers ?? 0}
-        </span>
       </div>
     </footer>
   );
@@ -1676,19 +1446,15 @@ function PluginPanel({
   plugins,
   workflows,
   rootDir,
-  browserConnection,
   hasProject,
   isLoading,
-  onBrowserExtensionSetup,
   onError
 }: {
   plugins: InstalledPluginRecord[];
   workflows: WorkflowSummary[];
   rootDir: string;
-  browserConnection: BrowserExtensionConnection;
   hasProject: boolean;
   isLoading: boolean;
-  onBrowserExtensionSetup(): void;
   onError(error: { title: string; message: string }): void;
 }): JSX.Element {
   const queryClient = useQueryClient();
@@ -1740,16 +1506,6 @@ function PluginPanel({
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={onBrowserExtensionSetup}
-              title="Set up the Navoke browser extension"
-            >
-              <FolderOpen className="h-4 w-4" />
-              Browser extension{browserConnection === "connected" ? " · Connected" : " · Set up"}
-            </Button>
             <Button type="button" variant="outline" size="sm" onClick={refreshPlugins} disabled={busy}>
               <RefreshCcw className="h-4 w-4" />
               Refresh
@@ -2205,7 +1961,6 @@ function RunDetailModal({
   run,
   artifacts,
   events,
-  extensionClients,
   workflowAvailability,
   hasDetails,
   isLoading,
@@ -2218,7 +1973,6 @@ function RunDetailModal({
   onResume,
   onCancel,
   onOpenDataFolder,
-  onFocusClient,
   onRename,
   onSaveToLibrary,
   onDelete
@@ -2227,7 +1981,6 @@ function RunDetailModal({
   run?: RunRecord;
   artifacts: ArtifactRecord[];
   events: RuntimeEvent[];
-  extensionClients: SystemInfo["extension"]["connectedClients"];
   workflowAvailability: RunWorkflowAvailability | null;
   hasDetails: boolean;
   isLoading: boolean;
@@ -2240,27 +1993,19 @@ function RunDetailModal({
   onResume(runId: string): void;
   onCancel(runId: string): void;
   onOpenDataFolder(): void | Promise<unknown>;
-  onFocusClient(clientId: string): Promise<unknown>;
   onRename(runId: string, nextName: string): Promise<void>;
   onSaveToLibrary(runId: string): void;
   onDelete(runId: string): void;
 }): JSX.Element {
-  const [focusError, setFocusError] = useState<string | null>(null);
-  const [isFocusing, setIsFocusing] = useState(false);
   const [isEditingName, setIsEditingName] = useState(false);
   const [editingName, setEditingName] = useState(run?.name ?? "");
   const [renameError, setRenameError] = useState<string | null>(null);
   const [isRenaming, setIsRenaming] = useState(false);
-  const extensionFocusTarget = useMemo(
-    () => resolveExtensionFocusTarget(run, extensionClients, workflowAvailability?.workflow ?? undefined),
-    [extensionClients, run, workflowAvailability?.workflow]
-  );
   const workflowUsable = canUseRunWorkflow(workflowAvailability);
   const runWorkflow = workflowAvailability?.workflow ?? undefined;
-  const hasExtensionFocus = workflowHasCapability(runWorkflow, "extension.focusTarget");
   const runPresentation = getRunPresentation(run?.output);
   const promptInputItems = useMemo(() => runPromptInputSummary(run?.input, runWorkflow), [run?.input, runWorkflow]);
-  const canResumeRun = workflowUsable && (run?.status === "waiting_manual" || isRecoverableFailedExtensionRun(run, runWorkflow));
+  const canResumeRun = workflowUsable && (run?.status === "waiting_manual" || run?.canResumeFailed);
   const canRenameRun = Boolean(run && !["queued", "running", "pausing", "waiting_manual"].includes(run.status));
   const saveTitle = isSavedToLibrary
     ? "Already saved to library"
@@ -2282,10 +2027,6 @@ function RunDetailModal({
   }, [onClose]);
 
   useEffect(() => {
-    setFocusError(null);
-  }, [runId, extensionFocusTarget?.clientId, extensionFocusTarget?.url]);
-
-  useEffect(() => {
     if (!isEditingName) {
       setEditingName(run?.name ?? "");
       setRenameError(null);
@@ -2304,25 +2045,6 @@ function RunDetailModal({
       setRenameError(error instanceof Error ? error.message : String(error));
     } finally {
       setIsRenaming(false);
-    }
-  }
-
-  async function focusExtensionTab(): Promise<void> {
-    if (!extensionFocusTarget || extensionFocusTarget.action === "disabled") return;
-    setFocusError(null);
-    setIsFocusing(true);
-    try {
-      if (extensionFocusTarget.action === "focus" && extensionFocusTarget.clientId) {
-        await onFocusClient(extensionFocusTarget.clientId);
-        return;
-      }
-      if (extensionFocusTarget.action === "open" && extensionFocusTarget.url) {
-        await openExtensionTab(extensionFocusTarget.url);
-      }
-    } catch (error) {
-      setFocusError(error instanceof Error ? error.message : String(error));
-    } finally {
-      setIsFocusing(false);
     }
   }
 
@@ -2449,7 +2171,7 @@ function RunDetailModal({
 
               <div className="flex flex-wrap items-end justify-between gap-2">
                 <div className="flex flex-wrap gap-2">
-                  {run && hasExtensionFocus && run.status === "running" ? (
+                  {run && run.status === "running" ? (
                     <Button size="sm" variant="outline" onClick={() => onPause(run.id)}>
                       <PauseCircle className="h-4 w-4" />
                       Pause
@@ -2499,23 +2221,6 @@ function RunDetailModal({
                     <Pencil className="h-4 w-4" />
                     Rename
                   </Button>
-                  {hasExtensionFocus && extensionFocusTarget ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => void focusExtensionTab()}
-                      disabled={extensionFocusTarget.action === "disabled" || isFocusing}
-                      title={
-                        extensionFocusTarget.disabledReason ??
-                        (extensionFocusTarget.action === "open"
-                          ? "Open the tracked URL through the Navoke browser controller."
-                          : `Go to ${extensionFocusTarget.client?.title || "the selected browser tab"}`)
-                      }
-                    >
-                      <ExternalLink className="h-4 w-4" />
-                      {extensionFocusTarget.buttonLabel}
-                    </Button>
-                  ) : null}
                 </div>
                 <div className="ml-auto flex items-center gap-2">
                   <Button
@@ -2534,11 +2239,6 @@ function RunDetailModal({
                   </Button>
                 </div>
               </div>
-              {focusError ? (
-                <div className={cn("rounded-md border p-3 text-sm", toneClassNames.danger)}>
-                  {focusError}
-                </div>
-              ) : null}
             </section>
 
             {promptInputItems.length > 0 ? <RunInputPromptSummary items={promptInputItems} /> : null}
@@ -3106,24 +2806,21 @@ function OutputImagePreview({ artifact }: { artifact: ArtifactRecord }): JSX.Ele
 }
 
 function WorkflowLabPanel({
-  extensionClients,
   hasProject,
   apiBaseUrl,
   workflows,
   onUseCalibrationPreset
 }: {
-  extensionClients: SystemInfo["extension"]["connectedClients"];
   hasProject: boolean;
   apiBaseUrl: string;
   workflows: WorkflowSummary[];
   onUseCalibrationPreset(workflowId: string, fieldName: string, value: unknown): void;
 }): JSX.Element {
   const queryClient = useQueryClient();
-  const [mode, setMode] = useState<"playwright" | "extension">("extension");
-  const [targetUrl, setTargetUrl] = useState("about:blank");
+  const [mode, setMode] = useState<"playwright" | "integrated">("integrated");
+  const [targetUrl, setTargetUrl] = useState("");
   const [profileWorkflowId, setProfileWorkflowId] = useState<WorkflowLabProfileWorkflowId>("workflow-lab");
   const [profileName, setProfileName] = useState("lab");
-  const [clientId, setClientId] = useState("");
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
   const [inspection, setInspection] = useState<WorkflowLabInspectionResult | null>(null);
   const [selector, setSelector] = useState("");
@@ -3154,7 +2851,6 @@ function WorkflowLabPanel({
     calibrationPreset?.assignments[0] ??
     null;
 
-  const compatibleClients = extensionClients.filter((client) => client.compatible);
   const sessionsQuery = useQuery({
     queryKey: ["labSessions", apiBaseUrl],
     queryFn: listLabSessions,
@@ -3168,11 +2864,6 @@ function WorkflowLabPanel({
     if (selectedSessionId || !sessions[0]) return;
     setSelectedSessionId(sessions[0].id);
   }, [selectedSessionId, sessions]);
-
-  useEffect(() => {
-    if (clientId && compatibleClients.some((client) => client.id === clientId)) return;
-    setClientId(compatibleClients[0]?.id ?? "");
-  }, [clientId, compatibleClients]);
 
   useEffect(() => {
     if (mode !== "playwright") return;
@@ -3202,8 +2893,7 @@ function WorkflowLabPanel({
         mode,
         targetUrl: targetUrl.trim(),
         profileWorkflowId: mode === "playwright" ? profileWorkflowId : undefined,
-        profileName: mode === "playwright" ? profileName : undefined,
-        clientId: mode === "extension" ? clientId : undefined
+        profileName: mode === "playwright" ? profileName : undefined
       }),
     onSuccess: (session) => {
       setLabError(null);
@@ -3361,38 +3051,23 @@ function WorkflowLabPanel({
         <div
           className={cn(
             "grid gap-3",
-            mode === "playwright" ? "grid-cols-[150px_1fr_140px_120px_auto]" : "grid-cols-[150px_1fr_120px_auto]"
+            mode === "playwright" ? "grid-cols-[150px_1fr_140px_120px_auto]" : "grid-cols-[180px_1fr_auto]"
           )}
         >
           <div className="space-y-2">
-            <Label>Bridge</Label>
-            <select
+            <Label htmlFor="lab-browser">Browser</Label>
+            <select id="lab-browser"
               value={mode}
-              onChange={(event) => setMode(event.target.value as "playwright" | "extension")}
+              onChange={(event) => setMode(event.target.value as "playwright" | "integrated")}
               className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm"
             >
-              <option value="extension">Extension tab</option>
+              <option value="integrated">Integrated Chromium</option>
               <option value="playwright">Playwright</option>
             </select>
           </div>
           <div className="space-y-2">
-            <Label>{mode === "extension" ? "Connected tab" : "Target URL"}</Label>
-            {mode === "extension" ? (
-              <select
-                value={clientId}
-                onChange={(event) => setClientId(event.target.value)}
-                className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm"
-              >
-                {compatibleClients.length === 0 ? <option value="">No compatible tabs</option> : null}
-                {compatibleClients.map((client) => (
-                  <option key={client.id} value={client.id}>
-                    {extensionTabOptionLabel(client)}
-                  </option>
-                ))}
-              </select>
-            ) : (
-              <Input value={targetUrl} onChange={(event) => setTargetUrl(event.target.value)} placeholder="https://example.com" />
-            )}
+            <Label>Target URL</Label>
+            <Input value={targetUrl} onChange={(event) => setTargetUrl(event.target.value)} placeholder="https://example.com" />
           </div>
           {mode === "playwright" ? (
             <div className="space-y-2">
@@ -3404,15 +3079,15 @@ function WorkflowLabPanel({
               />
             </div>
           ) : null}
-          <div className="space-y-2">
+          {mode === "playwright" && <div className="space-y-2">
             <Label>Profile</Label>
-            <Input value={profileName} onChange={(event) => setProfileName(event.target.value)} disabled={mode === "extension"} />
-          </div>
+            <Input value={profileName} onChange={(event) => setProfileName(event.target.value)} />
+          </div>}
           <div className="flex items-end">
             <Button
               type="button"
               onClick={() => createSessionMutation.mutate()}
-              disabled={!hasProject || createSessionMutation.isPending || (mode === "extension" && !clientId)}
+              disabled={!hasProject || createSessionMutation.isPending || (mode === "integrated" && !targetUrl.trim())}
             >
               <FlaskConical className="h-4 w-4" />
               Start
@@ -3674,7 +3349,7 @@ function WorkflowLabPanel({
                 />
               ) : (
                 <div className="flex h-40 items-center justify-center rounded-md border border-dashed text-sm text-muted-foreground">
-                  Extension DOM capture
+                  Screenshot unavailable
                 </div>
               )}
               <div className="rounded-md border border-border p-2 text-xs text-muted-foreground">
@@ -3721,161 +3396,6 @@ function WorkflowLabPanel({
         ) : null}
       </CardContent>
     </Card>
-  );
-}
-
-function ExtensionTabRoutingPanel({
-  clients,
-  requiredProtocolVersion,
-  setupConnection,
-  value,
-  onChange,
-  onRefresh,
-  onOpenSetup,
-  onFocusSelected,
-  isFocusingSelected = false,
-  focusError = null
-}: {
-  clients: SystemInfo["extension"]["connectedClients"];
-  requiredProtocolVersion: number;
-  setupConnection: BrowserExtensionConnection;
-  value: string;
-  onChange(value: string): void;
-  onRefresh(): void;
-  onOpenSetup(): void;
-  onFocusSelected?(clientId: string): void;
-  isFocusingSelected?: boolean;
-  focusError?: string | null;
-}): JSX.Element {
-  const compatibleClients = clients.filter((client) => client.compatible);
-  const incompatibleClients = clients.filter((client) => !client.compatible);
-  const selectedCompatibleClient = compatibleClients.find((client) => client.id === value);
-
-  return (
-    <div className="space-y-2">
-      {setupConnection !== "connected" ? (
-        <div className={cn("flex items-center justify-between gap-3 rounded-md border p-2 text-xs", toneClassNames.warning)}>
-          <span>{setupConnection === "port-mismatch" ? "The browser extension cannot reach Navoke on its current API port." : "Set up or update the Navoke browser extension for this workflow."}</span>
-          <Button type="button" variant="outline" size="sm" onClick={onOpenSetup}>Browser setup</Button>
-        </div>
-      ) : null}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-1.5">
-          <Label htmlFor="extension-tab-target">browser tab routing</Label>
-          <div className="group relative">
-            <button
-              type="button"
-              aria-label="browser tab routing details"
-              className="flex h-5 w-5 items-center justify-center rounded-full text-muted-foreground outline-none ring-offset-2 transition hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary"
-            >
-              <Info className="h-3.5 w-3.5" />
-            </button>
-            <div className="invisible absolute left-0 top-6 z-30 w-80 max-w-[calc(100vw-3rem)] rounded-md border border-border bg-card p-3 text-xs text-foreground opacity-0 shadow-lg transition group-hover:visible group-hover:opacity-100 group-focus-within:visible group-focus-within:opacity-100">
-              <div className="space-y-3">
-                <p className="leading-5 text-muted-foreground">
-                  Choose an open compatible browser tab for this run, or let the Navoke browser controller open a new token-routed window. Other browser tabs keep
-                  polling but will not receive the task.
-                </p>
-                <p className="leading-5 text-muted-foreground">
-                  New windows are opened by the installed extension profile and are matched when the extension reports the run token.
-                </p>
-                {incompatibleClients.length > 0 ? (
-                  <p className={cn("font-medium leading-5", toneTextClassNames.danger)}>
-                    {incompatibleClients.length} tab{incompatibleClients.length === 1 ? "" : "s"} need the unpacked extension
-                    reloaded and the page refreshed before they can run protocol {requiredProtocolVersion} workflows.
-                  </p>
-                ) : null}
-                <div>
-                  <div className="mb-2 font-medium">Reporting browser tabs</div>
-                  {clients.length === 0 ? (
-                    <div className="rounded border border-border bg-muted p-2 text-muted-foreground">
-                      No Navoke extension tab has checked in yet.
-                    </div>
-                  ) : (
-                    <div className="max-h-40 space-y-2 overflow-auto">
-                      {clients.map((client) => (
-                        <div
-                          key={client.id}
-                          className="space-y-1 rounded border border-border bg-background p-2"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="min-w-0 truncate font-medium">
-                              {client.title || "browser tab"}
-                            </div>
-                            <Badge
-                              className={cn(
-                                "shrink-0 border",
-                                !client.compatible
-                                  ? toneClassNames.danger
-                                  : client.status === "busy"
-                                    ? toneClassNames.warning
-                                    : toneClassNames.success
-                              )}
-                            >
-                              {client.compatible ? client.status : "reload required"}
-                            </Badge>
-                          </div>
-                          <div className="truncate text-muted-foreground">{client.url || "No URL reported"}</div>
-                          <div className="text-muted-foreground">
-                            Extension v{client.extensionVersion || "unknown"} | protocol {client.protocolVersion ?? "unknown"} /
-                            required {requiredProtocolVersion}
-                          </div>
-                          {!client.compatible ? (
-                            <div className={toneTextClassNames.danger}>
-                              {client.incompatibilityReason ?? "Reload the unpacked extension and refresh this browser tab."}
-                            </div>
-                          ) : null}
-                          <div className="text-muted-foreground">Last seen {formatDate(client.lastSeenAt)}</div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-        {compatibleClients.length > 0 ? <Badge className={cn("border", toneClassNames.neutral)}>{compatibleClients.length} ready</Badge> : null}
-      </div>
-
-      <div className={cn("grid gap-2", selectedCompatibleClient ? "grid-cols-[1fr_auto_auto]" : "grid-cols-[1fr_auto]")}>
-        <select
-          id="extension-tab-target"
-          value={value}
-          onChange={(event) => onChange(event.target.value)}
-          className="h-9 min-w-0 rounded-md border border-border bg-background px-3 text-sm"
-        >
-          <option value={NEW_EXTENSION_TAB_VALUE}>Open via Navoke browser controller</option>
-          {compatibleClients.map((client) => (
-            <option key={client.id} value={client.id}>
-              {extensionTabOptionLabel(client)}
-            </option>
-          ))}
-        </select>
-        <Button type="button" variant="outline" size="sm" onClick={onRefresh}>
-          <RefreshCcw className="h-4 w-4" />
-          Refresh
-        </Button>
-        {selectedCompatibleClient ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => onFocusSelected?.(selectedCompatibleClient.id)}
-            disabled={!onFocusSelected || isFocusingSelected}
-            title={`Go to ${selectedCompatibleClient.title || "the selected browser tab"}`}
-          >
-            <ExternalLink className="h-4 w-4" />
-            Go to tab
-          </Button>
-        ) : null}
-      </div>
-      {focusError ? (
-        <div className={cn("rounded-md border p-2 text-xs", toneClassNames.danger)}>
-          {focusError}
-        </div>
-      ) : null}
-    </div>
   );
 }
 

@@ -1,14 +1,23 @@
 import { contextBridge, ipcRenderer } from "electron";
 
 contextBridge.exposeInMainWorld("navoke", {
+  browserCommand: (command: unknown) => ipcRenderer.invoke("browser:command", command),
+  onShowBrowser: (callback: () => void) => {
+    const listener = () => callback();
+    ipcRenderer.on("browser:show", listener);
+    return () => { ipcRenderer.removeListener("browser:show", listener); };
+  },
+  onBrowserState: (callback: (state: unknown) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, state: unknown) => callback(state);
+    ipcRenderer.on("browser:state", listener);
+    return () => { ipcRenderer.removeListener("browser:state", listener); };
+  },
   getConfig: () => ipcRenderer.invoke("app:get-config"),
   getAgentSetupStatus: () => ipcRenderer.invoke("agent-setup:get-status"),
   installAgentSetup: (targets: Array<"codex" | "claude">) => ipcRenderer.invoke("agent-setup:install", { targets }),
   saveAgentSetupPreferences: (targets: Array<"codex" | "claude">) =>
     ipcRenderer.invoke("agent-setup:save-preferences", { targets }),
   dismissFirstRunAgentSetup: () => ipcRenderer.invoke("agent-setup:dismiss-first-run"),
-  getBrowserExtensionSetupStatus: () => ipcRenderer.invoke("browser-extension-setup:get-status"),
-  dismissFirstRunBrowserExtensionSetup: () => ipcRenderer.invoke("browser-extension-setup:dismiss-first-run"),
   openProject: (path?: string) => ipcRenderer.invoke("project:open", path),
   renameProject: (projectPath: string, name: string) => ipcRenderer.invoke("project:rename", { projectPath, name }),
   selectFiles: (options?: { title?: string; filters?: Array<{ name: string; extensions: string[] }> }) =>

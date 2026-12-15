@@ -1,18 +1,15 @@
-import type { RunRecord, SystemInfo, WorkflowSummary } from "./api";
+import type { RunRecord, WorkflowSummary } from "./api";
 
 export interface DuplicateRunConfiguration {
   workflowId: string;
   name: string;
   values: Record<string, unknown>;
-  extensionTabSelection: string;
   filePaths: string[];
 }
 
 interface DuplicateRunOptions {
   workflow?: WorkflowSummary;
-  compatibleClients: SystemInfo["extension"]["connectedClients"];
   existingRuns?: Array<Pick<RunRecord, "name">>;
-  newExtensionTabValue: string;
 }
 
 export function buildDuplicateRunConfiguration(run: RunRecord, options: DuplicateRunOptions): DuplicateRunConfiguration {
@@ -31,7 +28,6 @@ export function buildDuplicateRunConfiguration(run: RunRecord, options: Duplicat
     workflowId: run.workflowId,
     name: nextResubmitRunName(run.name, options.existingRuns ?? []),
     values,
-    extensionTabSelection: resolveDuplicateExtensionTabSelection(input, options),
     filePaths: collectRunInputFilePaths(run.input, options.workflow)
   };
 }
@@ -48,31 +44,6 @@ export function collectRunInputFilePaths(input: unknown, workflow?: WorkflowSumm
       return [];
     })
   );
-}
-
-function resolveDuplicateExtensionTabSelection(input: Record<string, unknown>, options: DuplicateRunOptions): string {
-  const extensionTab = asRecord(input.extensionTab);
-  const mode = stringField(extensionTab, "mode");
-  const clientId = stringField(extensionTab, "clientId");
-  const routingToken = stringField(extensionTab, "routingToken");
-  const url = stringField(extensionTab, "url");
-
-  if (mode === "existing" && clientId) {
-    const connectedClient = options.compatibleClients.find((client) => client.id === clientId);
-    if (connectedClient) return connectedClient.id;
-  }
-
-  if (mode === "new" && routingToken) {
-    const routedClient = options.compatibleClients.find((client) => client.routingToken === routingToken);
-    if (routedClient) return routedClient.id;
-  }
-
-  if (url) {
-    const urlClient = options.compatibleClients.find((client) => client.url === url);
-    if (urlClient) return urlClient.id;
-  }
-
-  return options.newExtensionTabValue;
 }
 
 function nextResubmitRunName(name: string, existingRuns: Array<Pick<RunRecord, "name">>): string {
@@ -95,11 +66,6 @@ function isFileValue(value: unknown): boolean {
 
 function hasFileLikeExtension(value: string): boolean {
   return /\.[A-Za-z0-9]{2,8}$/.test(value.trim());
-}
-
-function stringField(record: Record<string, unknown>, field: string): string {
-  const value = record[field];
-  return typeof value === "string" ? value : "";
 }
 
 function uniqueStrings(values: string[]): string[] {

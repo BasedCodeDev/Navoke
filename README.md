@@ -12,8 +12,9 @@ Navoke is a local Electron app for running workflows. Plugins can automate brows
 - Local API server with SSE progress events.
 - SQLite-compatible local metadata store via `sql.js`.
 - SQLite-backed local workflow runner.
+- Integrated Chromium for shared sign-in, manual workflow tabs and isolated local rendering. See [plugin migration and validation](Docs/chromium-plugins.md).
 - Playwright browser harness with persistent profiles, traces, screenshots, uploads, downloads, and manual-resume checkpoints.
-- Code-first workflow registry with Playwright workflows and generic browser-extension-backed plugin workflows using configurable selectors.
+- Code-first plugins with shared-session tabs, guided manual steps and managed Playwright support.
 
 ## Run
 
@@ -24,12 +25,16 @@ npm run dev
 
 Project metadata is persisted locally in SQLite under `.navoke`, while each run keeps its own project-root folder and registered artifacts.
 
+### Upgrading to 0.3.0
+
+Finish outstanding runs first. Upgrade and restart Navoke before updating plugins. Hunyuan 0.6.0, ChatGPT 0.3.0 and Model Renderer 0.3.0 require plugin API 2. The Chrome extension has been retired. ChatGPT browser steps now require manual participation. Optional API mode is billed separately. See the [release and migration notes](Docs/release-0.3.0.md).
+
 ### Run on Linux
 
-A packaged Linux installer is coming soon. To run v0.2.0 from source, install Git and Node.js 22 with npm, then clone the release.
+A packaged Linux installer is coming soon. To run v0.3.0 from source, install Git and Node.js 22 with npm, then clone the release.
 
 ```bash
-git clone --branch v0.2.0 --depth 1 https://github.com/BasedCodeDev/Navoke.git
+git clone --branch v0.3.0 --depth 1 https://github.com/BasedCodeDev/Navoke.git
 cd Navoke
 ```
 
@@ -51,7 +56,7 @@ export NAVOKE_USER_DATA_DIR="$PWD/tmp/navoke-profile"
 mise exec node@22.23.5 -- npm start
 ```
 
-For plugins that use Playwright, run `npx playwright install chromium` in the checkout.
+For plugins launching separate Playwright browsers, run `npx playwright install chromium` in the checkout.
 
 Choose an empty project folder. To check the running app, open **Agent Setup**, install the CLI launcher and follow any PATH instructions it displays. Open a fresh terminal and run `navoke status`. To check project reopening, close Navoke and repeat the launch command in the original terminal so it uses the same profile.
 
@@ -59,9 +64,9 @@ For troubleshooting, `npm run start:core` starts Navoke with `--no-workflow-plug
 
 ## Windows installer
 
-[Download Navoke v0.2.0 for Windows x64](https://github.com/BasedCodeDev/Navoke/releases/download/v0.2.0/Navoke-Setup-0.2.0-x64.exe) or [view release notes and checksum](https://github.com/BasedCodeDev/Navoke/releases/tag/v0.2.0). The installer is unsigned, so Windows SmartScreen may ask you to confirm that you want to run it. The installer includes the Chromium runtime used by Playwright workflows. Install workflow plugins separately.
+[Download Navoke v0.3.0 for Windows x64](https://github.com/BasedCodeDev/Navoke/releases/latest) or [view release notes](https://github.com/BasedCodeDev/Navoke/blob/main/Docs/release-0.3.0.md). The installer is unsigned, so Windows SmartScreen may ask you to confirm that you want to run it. The installer includes the Chromium runtime used by Playwright workflows. Install workflow plugins separately.
 
-After opening a project, Navoke offers **Browser Extension Setup** on first run. You can reopen it from **Plugins → Browser extension**. In the intended Chrome profile, open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select the bundled folder shown by Navoke.
+The Chrome extension has been retired. Upgrade affected plugins under **Plugins** before creating runs. Existing history and artifacts remain accessible. Navoke does not change your Chrome installation.
 
 Build the x64 installer locally with:
 
@@ -230,7 +235,9 @@ For workflow input, create a JSON file that matches the selected workflow's sche
 }
 ```
 
-For one-off ChatGPT image generation, `navoke.chatgpt.extension-image-prompt` accepts only `prompt`, while `navoke.chatgpt.extension-image-prompt-transform` accepts one source image path in `image` plus `prompt`:
+ChatGPT plugin 0.3.0 retains the workflow IDs. Its default `"mode": "manual"` opens a shared-session tab in Navoke. Let the user sign in, attach the listed files, send the displayed text and save each image. Resume opens an image picker. Never automate ChatGPT output collection. Only use `"mode": "api"` for authorized, separately billed Images API requests. Use the Navoke process environment for OPENAI_API_KEY. Never put credentials in run inputs.
+
+For one-off ChatGPT image generation, `navoke.chatgpt.extension-image-prompt` requires `prompt`, while `navoke.chatgpt.extension-image-prompt-transform` accepts one source image path in `image` plus `prompt`:
 
 #### Linux
 
@@ -238,7 +245,7 @@ For one-off ChatGPT image generation, `navoke.chatgpt.extension-image-prompt` ac
 {
   "image": "/path/to/source.png",
   "prompt": "Use the attached source image and generate the requested variation.",
-  "extensionTab": { "mode": "new", "routingToken": "replace-with-a-stable-routing-token" }
+  "mode": "manual"
 }
 ```
 
@@ -248,7 +255,7 @@ For one-off ChatGPT image generation, `navoke.chatgpt.extension-image-prompt` ac
 {
   "image": "C:\\path\\to\\source.png",
   "prompt": "Use the attached source image and generate the requested variation.",
-  "extensionTab": { "mode": "new", "routingToken": "replace-with-a-stable-routing-token" }
+  "mode": "manual"
 }
 ```
 
@@ -267,7 +274,7 @@ For `navoke.chatgpt.extension-image-sequence`, the CLI input should treat `maste
     "Change the perspective to back view. Do not change the character.",
     "Change the perspective to side view. Do not change the character."
   ],
-  "extensionTab": { "mode": "new", "routingToken": "replace-with-a-stable-routing-token" }
+  "mode": "manual"
 }
 ```
 
@@ -282,7 +289,7 @@ For `navoke.chatgpt.extension-image-sequence`, the CLI input should treat `maste
     "Change the perspective to back view. Do not change the character.",
     "Change the perspective to side view. Do not change the character."
   ],
-  "extensionTab": { "mode": "new", "routingToken": "replace-with-a-stable-routing-token" }
+  "mode": "manual"
 }
 ```
 
@@ -338,27 +345,18 @@ navoke --project <project-dir> watch <runId>
 navoke --project <project-dir> get <runId>
 ```
 
-Use Workflow Lab or the run trace to inspect the exact failed page state, update plugin defaults and tests, reload the installed plugin, then rerun until the workflow produces the intended artifact. Account-session work can use the generic Chrome extension described below rather than Playwright.
+For permitted automation, inspect the failed state in Workflow Lab or a run trace, correct the plugin and verify its output. Start new browser plugins on integrated Chromium.
 
 ## Adding Workflows
 
-See `AGENTS.md` for the workflow authoring contract, registration steps, artifact rules, extension bridge pattern, and verification checklist.
+See `AGENTS.md` for the authoring contract and [browser plugin guidance](Docs/chromium-plugins.md) for SDK choices.
 
-## Browser Controller Extension
+## Integrated browser
 
-For workflows that need the user's normal Chrome account session, use **Browser Extension Setup** in Navoke to load the companion extension into that Chrome profile:
+Open a project, choose **Browser**, enter a trusted HTTPS address and sign in on the site. Use **+** for another tab. Switch to Runs and back to return to the same page. For compatible browser-profile workflows, select **Use the integrated browser** to run in a dedicated visible tab with the same sign-in. Other profiles retain their original backends. See the [Hunyuan integration notes](Docs/integrated-browser-hunyuan.md).
 
-1. Start Navoke and open a project. For source development, use the command in [Run](#run).
-2. Open **Browser Extension Setup** from the first-run prompt or Plugins view.
-3. In the intended Chrome profile, open `chrome://extensions` and enable **Developer mode**.
-4. Click **Load unpacked** and select the folder shown by Navoke (`extension` when running from source).
-5. Check that a compatible controller and the intended site tabs report to Navoke.
-6. Choose a workflow that declares the generic browser-extension capability.
+Workflow tabs are view-only during automation. Choose **Pause and interact** and wait for the manual prompt before making changes. Choose **Resume workflow** when ready. Resubmission creates a fresh run and may repeat work already accepted by a service.
 
-The extension is site-agnostic. Plugins own target URLs, selectors, waits, upload sequencing, extraction rules, and manual-action handling, then drive the page through generic browser commands.
+All preview tabs and projects share one local Electron session, separate from the desktop UI, regular Chrome and Playwright profiles. Revisit a site after restarting Navoke to reuse persistent site data. Open tabs and session-only cookies may be lost on exit. Close Workflow Lab sessions and finish active browser runs first. **Clear session** closes all preview tabs and clears their local site data. It does not delete downloaded files or revoke remote account access.
 
-The extension connects to `http://127.0.0.1:39201`. If Navoke falls back to another API port, the extension cannot connect. Free port `39201` and restart Navoke; the extension popup does not currently offer an API URL setting.
-
-After a Navoke update, reload the unpacked extension in Chrome. Extension 0.1.12 reinjects its content script into already-open HTTP tabs; refresh a tab only if it still reports stale. Browser Extension Setup shows the bundled and reporting extension versions. A missing controller report means Navoke has not heard from the extension; it cannot tell whether Chrome has installed it in another profile.
-
-This extension does not bypass human verification. If a site asks you to verify, complete that manually in the same Chrome tab and retry or resume the workflow.
+The preview supports standard HTTPS ports, file pickers and prompted downloads. Pop-ups, device permissions and direct IP addresses are blocked. Some identity providers disallow embedded sign-in. Use the provider's supported browser or API if sign-in fails. The offline integration test covers simulated site state and file transfers, not live provider compatibility.

@@ -2,7 +2,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { spawn, spawnSync } = require("node:child_process");
-const { extractFile } = require("@electron/asar");
+const verifyPackage = require("./verify-package.cjs");
 
 async function main() {
   if (process.platform !== "win32") throw new Error("The packaged-app smoke test requires Windows.");
@@ -10,10 +10,7 @@ async function main() {
   if (!executablePath || !fs.existsSync(executablePath)) {
     throw new Error(`Packaged Navoke executable not found: ${executablePath || "<missing>"}`);
   }
-  assertManagedBrowserSdk(executablePath);
-  if (fs.existsSync(path.join(path.dirname(executablePath), "resources", "plugins"))) {
-    throw new Error("The installer should not bundle workflow plugins.");
-  }
+  verifyPackage(executablePath);
 
   const tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), "navoke-package-smoke-"));
   const userDataDir = path.join(tempRoot, "user-data");
@@ -99,15 +96,6 @@ async function main() {
     } catch (error) {
       process.stderr.write(`Could not remove smoke-test directory ${tempRoot}: ${formatError(error)}\n`);
     }
-  }
-}
-
-function assertManagedBrowserSdk(executablePath) {
-  const asarPath = path.join(path.dirname(executablePath), "resources", "app.asar");
-  const sdkPath = path.join("dist", "main", "workflowSdk", "index.js");
-  const sdk = extractFile(asarPath, sdkPath).toString("utf8");
-  if (!sdk.includes("acquireManagedPage:") || !sdk.includes("lab: { forProject:")) {
-    throw new Error("Packaged Navoke is missing the managed browser SDK required by browser plugins.");
   }
 }
 

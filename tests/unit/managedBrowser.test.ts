@@ -44,6 +44,15 @@ function page() {
 }
 
 describe("managed persistent browsers", () => {
+  it("never launches a standalone browser when integrated acquisition is unavailable", async () => {
+    const f = fixture();
+    const input = { ...f.options, profileName: "navoke-integrated" };
+    await expect(f.manager.acquire(input)).rejects.toThrow("desktop browser");
+    await expect(f.manager.acquire({ ...f.options, backend: "integrated" })).rejects.toThrow("desktop browser");
+    expect(f.launch).not.toHaveBeenCalled();
+    await f.manager.acquire({ ...input, backend: "playwright" });
+    expect(f.launch).toHaveBeenCalledOnce();
+  });
   it("shares one context across three pages, isolates other profiles, and cancels only the owned page", async () => {
     const f = fixture(); const cancel = new AbortController();
     const [a, b, c] = await Promise.all([f.manager.acquire({ ...f.options, signal: cancel.signal }), f.manager.acquire(f.options), f.manager.acquire(f.options)]);

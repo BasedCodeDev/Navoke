@@ -43,7 +43,6 @@ test("GitHub review pins the approved plugin and supports updates and rollback",
     await page.waitForLoadState("domcontentloaded");
     const { apiBaseUrl } = await page.evaluate(async (dir) => {
       await window.navoke.dismissFirstRunAgentSetup();
-      await window.navoke.dismissFirstRunBrowserExtensionSetup();
       return window.navoke.openProject(dir);
     }, project);
     await page.reload();

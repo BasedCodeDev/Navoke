@@ -22,10 +22,6 @@ extraResources:
     to: playwright-browsers
     filter:
       - "**/*"
-  - from: extension
-    to: extension
-    filter:
-      - "**/*"
   - from: node_modules/three
     to: packages/three
     filter:

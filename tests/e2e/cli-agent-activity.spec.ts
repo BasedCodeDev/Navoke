@@ -150,7 +150,6 @@ test.describe("CLI-origin runs", () => {
       // Settle both first-run prompts in this isolated profile before testing run activity.
       await page.evaluate(async () => {
         await window.navoke.dismissFirstRunAgentSetup();
-        await window.navoke.dismissFirstRunBrowserExtensionSetup();
       });
       const config = await openProject(page, projectDir);
       expect(config.projectDir).toBe(projectDir);

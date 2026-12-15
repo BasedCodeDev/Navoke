@@ -81,11 +81,11 @@ For one-off ChatGPT image generation, use `navoke.chatgpt.extension-image-prompt
 {
   "image": "C:\\path\\to\\source.png",
   "prompt": "Use the attached source image and generate the requested variation.",
-  "extensionTab": { "mode": "new", "routingToken": "replace-with-a-stable-routing-token" }
+  "mode": "manual"
 }
 ```
 
-When debugging the image-plus-prompt workflow in Lab, verify the submitted upload preview and the generated assistant image separately; capture logic should register only the assistant output.
+ChatGPT manual mode relies on explicit user imports. Test the API alternative with mocked responses. Never automate website output collection.
 
 3. Run the installed plugin:
 
@@ -113,7 +113,7 @@ Record:
 
 5. Learn the page state.
 
-Prefer Workflow Lab for a live page. Use the same browser profile owner/name as the workflow if login state or target state matters. If the run already closed, inspect Playwright trace snapshots. Look for the actual visible, enabled, user-clickable element, not just matching text.
+Start in integrated Chromium for new browser plugins. Use a managed profile only for a workflow that specifically requires one.
 
 6. Patch narrowly.
 
@@ -132,9 +132,7 @@ Good selector fixes are scoped to a stable nearby panel or workflow phase. Avoid
 npm.cmd run typecheck
 npm.cmd test
 npm.cmd run build
-node --check extension\content.js
-node --check extension\popup.js
-node --check extension\background.js
+npx.cmd playwright test integrated-browser --workers=1
 ```
 
 If Vitest or Vite fails with `spawn EPERM` under sandboxing, rerun that same command with the required escalation so esbuild can spawn its helper process.

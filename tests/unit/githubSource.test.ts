@@ -29,12 +29,13 @@ describe("GitHub plugin preview", () => {
       .mockResolvedValueOnce(new Response(archive(files)));
   }
 
-  it("pins main, unwraps the repository and reads the manifest without running code", async () => {
+  it.each(["1", "2"])("pins main and reads API %s without executing plugin code", async (pluginApiVersion) => {
+    const candidate = { ...manifest, pluginApiVersion };
     mockArchive([
-      ["plugin.json", JSON.stringify(manifest)], ["dist/index.js", "throw Error('never execute')"],
+      ["plugin.json", JSON.stringify(candidate)], ["dist/index.js", "throw Error('never execute')"],
       ["assets/data", "sample"]
     ]);
-    await expect(downloadGithubPlugin(url + ".git/", destination)).resolves.toEqual({ url, commit, manifest });
+    await expect(downloadGithubPlugin(url + ".git/", destination)).resolves.toEqual({ url, commit, manifest: candidate });
     expect(request.mock.calls.map(([link]) => link)).toEqual([
       "https://api.github.com/repos/acme/tool/git/ref/heads/main",
       `https://codeload.github.com/acme/tool/zip/${commit}`

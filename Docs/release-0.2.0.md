@@ -1,11 +1,12 @@
-## Navoke v0.2.0
+## Navoke v0.2.0 (historical release)
+
+The browser controller from this release is retired. See [current migration guidance](chromium-plugins.md).
 
 Navoke now runs from source on Linux, keeps run history portable when projects move, and installs workflow plugins from public GitHub repositories.
 
 ### Upgrading from v0.1.4
 
 - **Plugins are distributed separately.** Fresh installations start empty. Existing installed plugins stay in place. Open [the plugin directory](https://navoke.basedcode.dev/plugins/), copy a repository link and paste it into **Plugins** in an open project. Review the source and capabilities before installing. Plugins run with Navoke’s permissions.
-- **Reload the browser extension** in Chrome after updating. Controller v0.1.12 improves reconnection and restores the content script in already-open tabs.
 - **Moving a project** between Windows and Linux now preserves project-relative run and artifact paths. Navoke attempts to recover older absolute paths when files can be identified safely. Keep the project metadata and run folders together.
 
 ### Workflow and CLI improvements

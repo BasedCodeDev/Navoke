@@ -10,7 +10,7 @@ export interface WorkflowManifest {
   requiresBrowser: boolean;
   targetUrl?: string;
   outputKinds: string[];
-  uiCapabilities?: Array<"extension.tabRouting" | "extension.focusTarget" | "browser.profile">;
+  uiCapabilities?: Array<"browser.profile" | "browser.integrated">;
   calibrationPresets?: WorkflowCalibrationPreset[];
   inputFields: Array<{
     name: string;
@@ -65,7 +65,7 @@ export interface WorkflowRunPresentation {
 
 export type PluginSource = "builtin" | "user";
 
-export type WorkflowPluginCapability = "filesystem.artifacts" | "browser" | "extension.browser";
+export type WorkflowPluginCapability = "filesystem.artifacts" | "browser";
 
 export type RunOrigin =
   | { source: "ui" }
@@ -119,6 +119,7 @@ export interface PluginListResult {
 }
 
 export interface RunRecord {
+  canResumeFailed?: boolean;
   id: string;
   workflowId: string;
   workflowVersion?: string | null;
@@ -218,91 +219,11 @@ export interface SystemInfo {
     rootDir: string;
     installed: number;
   };
-  extension: {
-    requiredProtocolVersion: number;
-    connected: number;
-    compatible: number;
-    incompatible: number;
-    connectedClients: Array<{
-      id: string;
-      url: string;
-      title: string;
-      status: string;
-      protocolVersion: number | null;
-      extensionVersion: string;
-      routingToken?: string;
-      controllerId?: string;
-      tabId?: number;
-      windowId?: number;
-      controllerHeartbeatOk?: boolean;
-      controllerHeartbeatAt?: string;
-      controllerHeartbeatError?: string;
-      compatible: boolean;
-      incompatibilityReason?: string;
-      lastSeenAt: string;
-    }>;
-    connectedControllers: Array<{
-      id: string;
-      status: string;
-      protocolVersion: number | null;
-      extensionVersion: string;
-      compatible: boolean;
-      incompatibilityReason?: string;
-      lastSeenAt: string;
-      capabilities?: string[];
-      diagnostics?: Record<string, unknown>;
-    }>;
-    compatibleControllers: number;
-    incompatibleControllers: number;
-    controllerDiagnostics?: {
-      compatibleTabsWithController: number;
-      compatibleTabsWithoutController: number;
-      latestControllerHeartbeatAt?: string;
-      latestControllerHeartbeatOk?: boolean;
-      latestControllerHeartbeatError?: string;
-      connectedTabDiagnostics: Array<{
-        id: string;
-        url: string;
-        title: string;
-        routingToken?: string;
-        controllerId?: string;
-        tabId?: number;
-        windowId?: number;
-        controllerHeartbeatOk?: boolean;
-        controllerHeartbeatAt?: string;
-        controllerHeartbeatError?: string;
-      }>;
-    };
-    controllerCommandDiagnostics?: {
-      pendingCount: number;
-      runningCount: number;
-      lastPollAt?: string;
-      lastPollControllerId?: string;
-      lastPollResult?: "leased" | "none" | "error";
-      lastPollCommandId?: string;
-      lastPollError?: string;
-      lastCompletionAt?: string;
-      lastCompletionCommandId?: string;
-      lastCompletionStatus?: "completed" | "failed";
-      lastCompletionError?: string;
-      recentCommands: Array<{
-        id: string;
-        controllerId: string;
-        commandKind: string;
-        status: string;
-        createdAt: string;
-        updatedAt: string;
-        ageMs: number;
-        url?: string;
-        error?: string;
-      }>;
-    };
-  };
 }
 
 export type AppConfig = NavokeConfig;
 
-export type WorkflowLabSessionMode = "playwright" | "extension";
+export type WorkflowLabSessionMode = "playwright" | "integrated";
 export type WorkflowLabProfileWorkflowId = string;
 
 export interface LabSelectorCandidate {
@@ -359,7 +280,6 @@ export interface WorkflowLabSessionSummary {
   targetUrl: string;
   profileWorkflowId?: WorkflowLabProfileWorkflowId;
   profileName?: string;
-  clientId?: string;
   status: "ready" | "closed";
   title?: string;
   url?: string;
@@ -429,9 +349,6 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
     ...init,
     headers: {
       "Content-Type": "application/json",
-      ...(path.startsWith("/api/plugins/") && init?.method && init.method !== "GET" && config.pluginMutationKey
-        ? { "X-Navoke-Plugin-Key": config.pluginMutationKey }
-        : {}),
       ...(init?.headers ?? {})
     }
   });
@@ -521,14 +438,6 @@ export async function getSystemInfo(): Promise<SystemInfo> {
   return apiFetch("/api/system");
 }
 
-export async function focusExtensionClient(clientId: string): Promise<{ ok: true; result?: unknown }> {
-  return apiFetch(`/api/extension/clients/${encodeURIComponent(clientId)}/focus`, { method: "POST", body: "{}" });
-}
-
-export async function openExtensionTab(url: string): Promise<{ ok: true; result?: unknown }> {
-  return apiFetch("/api/extension/tabs/open", { method: "POST", body: JSON.stringify({ url }) });
-}
-
 export async function validateFilePaths(paths: string[]): Promise<FileValidationResult> {
   return apiFetch("/api/files/validate", { method: "POST", body: JSON.stringify({ paths }) });
 }
@@ -542,7 +451,6 @@ export async function createLabSession(input: {
   targetUrl?: string;
   profileWorkflowId?: WorkflowLabProfileWorkflowId;
   profileName?: string;
-  clientId?: string;
 }): Promise<WorkflowLabSessionSummary> {
   return apiFetch("/api/lab/sessions", { method: "POST", body: JSON.stringify(input) });
 }

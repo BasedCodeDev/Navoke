@@ -6,7 +6,23 @@ import type { RuntimePaths } from "../runtime/types";
 import { launchPersistentProfile } from "./browserHarness";
 import { sleep } from "../utils/sleep";
 
+export interface ManualTab {
+  show(materials: { text: string; files: string[] }): void;
+  chooseImage(): Promise<string | undefined>;
+  close(): Promise<void>;
+}
+
+export interface ManualTabOptions {
+  workflowId: string;
+  runId: string;
+  url: string;
+  signal: AbortSignal;
+}
+
 export interface ManagedPageOptions {
+  exclusiveIntegrated?: boolean;
+  maxDownloadBytes?: number;
+  backend?: "integrated" | "playwright";
   paths: RuntimePaths;
   workflowId: string;
   profileName: string;
@@ -23,6 +39,7 @@ export interface ManagedPageOptions {
 }
 
 export interface ManagedPage {
+  readonly backend?: "integrated" | "playwright";
   readonly id: string;
   readonly page: Page;
   readonly headless: boolean;
@@ -64,6 +81,15 @@ export class ManagedBrowserManager {
   private readonly pages = new Map<string, ManagedPage>();
   private lifecycle: Promise<unknown> = Promise.resolve();
 
+  manual?: (options: ManualTabOptions) => Promise<ManualTab>;
+
+  async openManualTab(options: ManualTabOptions): Promise<ManualTab> {
+    if (!this.manual) throw new Error("Open Navoke desktop to interact with a workflow tab.");
+    return this.manual(options);
+  }
+
+  integrated?: (options: ManagedPageOptions) => Promise<ManagedPage>;
+
   constructor(private readonly launch = launchPersistentProfile) {}
 
   private exclusive<T>(operation: () => Promise<T>): Promise<T> {
@@ -83,6 +109,20 @@ export class ManagedBrowserManager {
   async acquire(options: ManagedPageOptions): Promise<ManagedPage> {
     if (!/^[\w.-]+$/.test(options.workflowId) || !/^[\w.-]+$/.test(options.profileName)) {
       throw new Error("Browser profile names must contain only letters, numbers, dot, underscore, or dash.");
+    }
+    // Existing API v1 plugins expose profileName but do not pass a backend.
+    if (options.backend === "integrated" || (!options.backend && options.profileName === "navoke-integrated")) {
+      if (!this.integrated) throw new Error("Open the Navoke desktop browser to use an integrated page.");
+      const handle = await this.integrated(options);
+      this.pages.set(handle.id, handle);
+      const release = handle.close.bind(handle);
+      const forget = () => { this.pages.delete(handle.id); };
+      handle.page.once("close", forget);
+      handle.close = async () => {
+        forget();
+        await release();
+      };
+      return handle;
     }
     const rawKey = path.resolve(options.paths.browserProfilesDir, `${options.workflowId}-${options.profileName}`);
     const key = process.platform === "win32" ? rawKey.toLowerCase() : rawKey;

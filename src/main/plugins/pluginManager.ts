@@ -9,11 +9,12 @@ import type { WorkflowDefinition, WorkflowRegistration } from "../runtime/types"
 import { createWorkflowSdk, type WorkflowSdk } from "../workflowSdk";
 import {
   PLUGIN_MANIFEST_FILE,
-  WORKFLOW_PLUGIN_API_VERSION,
+  RETIRED_BROWSER_MESSAGE,
+  supportsPluginApi,
   type InstalledPluginRecord,
   type PluginInstallResult,
   type PluginManifest,
-  pluginManifestSchema
+  parsePluginManifest
 } from "./types";
 
 interface LoadedPluginVersion {
@@ -255,11 +256,26 @@ export class PluginManager {
       const sourceDir = path.resolve(sourcePath);
       const manifest = readPluginManifest(path.join(sourceDir, PLUGIN_MANIFEST_FILE));
       const targetDir = path.join(this.pluginRoot, manifest.id, manifest.version);
-      if (fs.existsSync(targetDir) || readRevisions(path.dirname(targetDir))) {
+      const existing = this.lookup(manifest.id);
+      const revisions = readRevisions(path.dirname(targetDir));
+      if (fs.existsSync(targetDir) || revisions?.active.github || revisions?.previous?.github) {
         throw new Error(`Plugin ${manifest.id}@${manifest.version} is already installed.`);
       }
 
       fs.mkdirSync(path.dirname(targetDir), { recursive: true });
+      if (existing) {
+        this.assertIdle(existing);
+        fs.mkdirSync(targetDir);
+        try {
+          fs.cpSync(sourceDir, targetDir, { recursive: true });
+          return await this.activate(manifest.id, {
+            active: { version: manifest.version }, previous: { version: existing.version }
+          }, existing);
+        } catch (error) {
+          discardDirectory(targetDir);
+          throw error;
+        }
+      }
       fs.cpSync(sourceDir, targetDir, { recursive: true });
       await this.reload();
       const plugin = this.installedPlugins.find((record) => record.pluginId === manifest.id && record.version === manifest.version);
@@ -331,12 +347,12 @@ export class PluginManager {
       entrypointPath,
       workflows: manifest.workflows,
       capabilities: manifest.capabilities,
-      status: manifest.pluginApiVersion === WORKFLOW_PLUGIN_API_VERSION ? "loaded" : "incompatible",
+      status: supportsPluginApi(manifest.pluginApiVersion) ? "loaded" : "incompatible",
       loadedAt,
       error:
-        manifest.pluginApiVersion === WORKFLOW_PLUGIN_API_VERSION
+        supportsPluginApi(manifest.pluginApiVersion)
           ? null
-          : `Plugin API ${manifest.pluginApiVersion} is not compatible with app plugin API ${WORKFLOW_PLUGIN_API_VERSION}.`
+          : `Plugin API ${manifest.pluginApiVersion} is incompatible. Upgrade Navoke or install a compatible plugin.`
     };
 
     if (baseRecord.status === "incompatible") {
@@ -374,7 +390,7 @@ export class PluginManager {
 
 function readPluginManifest(manifestPath: string): PluginManifest {
   const raw = JSON.parse(fs.readFileSync(manifestPath, "utf8")) as unknown;
-  return pluginManifestSchema.parse(raw);
+  return parsePluginManifest(raw);
 }
 
 async function loadWorkflowDefinitions(entrypointPath: string, sdk: WorkflowSdk): Promise<WorkflowDefinition[]> {
@@ -403,6 +419,9 @@ function validatePluginWorkflows(manifest: PluginManifest, workflows: WorkflowDe
   const exportedIds = new Set<string>();
   for (const workflow of workflows) {
     if (!isWorkflowDefinition(workflow)) throw new Error("Plugin exported an invalid workflow definition.");
+    if (workflow.manifest.uiCapabilities?.some(value => value.startsWith("extension."))) {
+      throw new Error(RETIRED_BROWSER_MESSAGE);
+    }
     if (exportedIds.has(workflow.manifest.id)) throw new Error(`Duplicate workflow id in plugin: ${workflow.manifest.id}`);
     exportedIds.add(workflow.manifest.id);
     if (!manifest.workflows.includes(workflow.manifest.id)) {

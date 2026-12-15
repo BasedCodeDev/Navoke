@@ -97,13 +97,13 @@ Use `--name <name>` when a human-readable run name helps identify the output in 
 
 For `navoke.chatgpt.extension-image-prompt`, build CLI JSON with a single non-empty `prompt` string. For `navoke.chatgpt.extension-image-prompt-transform`, build CLI JSON with one source image path in `image` plus a single non-empty `prompt` string.
 
-Current extension-backed workflows use `extensionTab`, not the older `chatGptTab` field name. Include `extensionTab` when you need an explicit tab mode or stable routing token. Omitted `extensionTab` defaults to a routed new ChatGPT window.
+ChatGPT plugin 0.3.0 retains the workflow IDs. Its default `"mode": "manual"` opens a shared-session tab in Navoke. Let the user sign in, attach the listed files, send the displayed text and save each image. Resume opens an image picker. Never automate ChatGPT output collection. Only use `"mode": "api"` for authorized, separately billed Images API requests. Use the Navoke process environment for OPENAI_API_KEY. Never put credentials in run inputs.
 
 ```json
 {
   "image": "C:\\path\\to\\source.png",
   "prompt": "Use the attached source image and generate the requested variation.",
-  "extensionTab": { "mode": "new", "routingToken": "replace-with-a-stable-routing-token" }
+  "mode": "manual"
 }
 ```
 
@@ -124,7 +124,7 @@ For `navoke.chatgpt.extension-image-sequence`, build CLI JSON with one `sourceIm
     "Change the perspective to back view. Do not change the character.",
     "Change the perspective to side view. Do not change the character."
   ],
-  "extensionTab": { "mode": "new", "routingToken": "replace-with-a-stable-routing-token" }
+  "mode": "manual"
 }
 ```
 
@@ -213,7 +213,7 @@ Treat browser windows opened during CLI-driven workflow testing as resources you
 
 - Prefer `navoke run ... --wait` or keep watching with `navoke watch <runId>` until the run is `completed`, `failed`, or `cancelled`.
 - If you stop working on a queued, running, or waiting run, call `navoke --project <project-dir> cancel <runId>` before moving on.
-- Workflows that open routed browser tabs through the Navoke controller should close their own run-owned tabs at terminal cleanup. Do not close user-selected existing tabs.
+- Default to integrated Chromium for new browser plugins. Release the run-owned page in a finally block and leave personal tabs alone.
 - If you manually open a browser window outside Navoke workflow control, close it manually once it is no longer needed.
 - Do not close a window while the run is in `waiting_manual`; the user may need it for login, verification, account checks, or site access setup.
 - After a cancelled or failed calibration run, call `navoke --project <project-dir> get <runId>` first if you still need artifacts, screenshots, events, or trace paths for debugging.

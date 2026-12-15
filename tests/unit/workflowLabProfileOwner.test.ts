@@ -4,7 +4,6 @@ import path from "node:path";
 import type { BrowserContext, Page } from "playwright";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { launchPersistentProfile } from "../../src/main/automation/browserHarness";
-import { ExtensionBridge } from "../../src/main/extension/extensionBridge";
 import { WorkflowLab } from "../../src/main/lab/workflowLab";
 import { createRuntimePaths } from "../../src/main/runtime/paths";
 
@@ -31,7 +30,7 @@ describe("WorkflowLab Playwright profile owner", () => {
     const { context, page } = createMockBrowserContext("about:blank", "Blank");
     launchPersistentProfileMock.mockResolvedValue(context);
 
-    const lab = new WorkflowLab(paths, new ExtensionBridge());
+    const lab = new WorkflowLab(paths);
     const session = await lab.createSession({ mode: "playwright" });
 
     expect(launchPersistentProfileMock).toHaveBeenCalledWith(
@@ -58,7 +57,7 @@ describe("WorkflowLab Playwright profile owner", () => {
     const { context, page } = createMockBrowserContext("about:blank", "Plugin");
     launchPersistentProfileMock.mockResolvedValue(context);
 
-    const lab = new WorkflowLab(paths, new ExtensionBridge());
+    const lab = new WorkflowLab(paths);
     const session = await lab.createSession({
       mode: "playwright",
       targetUrl,
@@ -92,7 +91,7 @@ describe("WorkflowLab Playwright profile owner", () => {
 
   it("rejects invalid Playwright profile owners", async () => {
     const paths = createRuntimePaths(path.join(tempDir, "app-data"));
-    const lab = new WorkflowLab(paths, new ExtensionBridge());
+    const lab = new WorkflowLab(paths);
 
     await expect(lab.createSession({ mode: "playwright", profileWorkflowId: "../other" })).rejects.toThrow(
       "Workflow Lab profile owner can contain only letters, numbers, dot, underscore, and dash."

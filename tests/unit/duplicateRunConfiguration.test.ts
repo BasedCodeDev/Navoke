@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
-import type { RunRecord, SystemInfo, WorkflowSummary } from "../../src/renderer/lib/api";
+import type { RunRecord, WorkflowSummary } from "../../src/renderer/lib/api";
 import { buildDuplicateRunConfiguration, collectRunInputFilePaths } from "../../src/renderer/lib/duplicateRunConfiguration";
 
-type ExtensionClient = SystemInfo["extension"]["connectedClients"][number];
 
 const browserWorkflow = workflow({
   id: "vendor.example.browser-transform",
-  uiCapabilities: ["extension.tabRouting"],
   inputFields: [
     { name: "referenceFiles", label: "Reference files", type: "fileList" },
     { name: "subjectFiles", label: "Subject files", type: "fileList", required: true },
@@ -70,23 +68,8 @@ function run(input: Partial<RunRecord> & { workflowId: string; input: unknown })
   };
 }
 
-function client(input: Partial<ExtensionClient> & { id: string }): ExtensionClient {
-  return {
-    id: input.id,
-    url: input.url ?? "https://example.test/",
-    title: input.title ?? "Example",
-    status: input.status ?? "ready",
-    protocolVersion: input.protocolVersion ?? 1,
-    extensionVersion: input.extensionVersion ?? "0.1.0",
-    routingToken: input.routingToken,
-    compatible: input.compatible ?? true,
-    incompatibilityReason: input.incompatibilityReason,
-    lastSeenAt: input.lastSeenAt ?? "2026-01-01T00:00:00.000Z"
-  };
-}
-
 describe("duplicate run configuration", () => {
-  it("copies manifest-declared values and a still-connected target tab", () => {
+  it("copies manifest-declared values", () => {
     const duplicate = buildDuplicateRunConfiguration(
       run({
         workflowId: browserWorkflow.manifest.id,
@@ -95,10 +78,9 @@ describe("duplicate run configuration", () => {
           subjectFiles: ["C:\\runs\\inputs\\subject-a.png", "C:\\runs\\inputs\\subject-b.png"],
           instruction: "Apply the requested change.",
           settings: { quality: "final" },
-          extensionTab: { mode: "existing", clientId: "tab-1" }
         }
       }),
-      { workflow: browserWorkflow, compatibleClients: [client({ id: "tab-1" })], newExtensionTabValue: "__new__" }
+      { workflow: browserWorkflow }
     );
 
     expect(duplicate).toMatchObject({
@@ -110,7 +92,6 @@ describe("duplicate run configuration", () => {
         instruction: "Apply the requested change.",
         settings: { quality: "final" }
       },
-      extensionTabSelection: "tab-1"
     });
     expect(duplicate.filePaths).toEqual([
       "C:\\runs\\inputs\\reference.png",
@@ -127,7 +108,7 @@ describe("duplicate run configuration", () => {
           subjectFiles: ["C:\\runs\\inputs\\subject.png"]
         }
       }),
-      { workflow: browserWorkflow, compatibleClients: [], newExtensionTabValue: "__new__" }
+      { workflow: browserWorkflow }
     );
 
     expect(duplicate.values).toMatchObject({
@@ -137,51 +118,15 @@ describe("duplicate run configuration", () => {
     });
   });
 
-  it("falls back to a new routed tab when the recorded target is stale", () => {
-    const duplicate = buildDuplicateRunConfiguration(
-      run({
-        workflowId: browserWorkflow.manifest.id,
-        input: {
-          subjectFiles: ["C:\\runs\\inputs\\subject.png"],
-          extensionTab: { mode: "existing", clientId: "missing-tab" }
-        }
-      }),
-      { workflow: browserWorkflow, compatibleClients: [client({ id: "other-tab" })], newExtensionTabValue: "__new__" }
-    );
-
-    expect(duplicate.extensionTabSelection).toBe("__new__");
-  });
-
-  it("matches a routed new-tab run to a currently connected client", () => {
-    const duplicate = buildDuplicateRunConfiguration(
-      run({
-        workflowId: browserWorkflow.manifest.id,
-        input: {
-          subjectFiles: ["C:\\runs\\inputs\\subject.png"],
-          extensionTab: { mode: "new", routingToken: "route-1", url: "https://example.test/#navoke-tab=route-1" }
-        }
-      }),
-      {
-        workflow: browserWorkflow,
-        compatibleClients: [client({ id: "routed-tab", routingToken: "route-1" })],
-        newExtensionTabValue: "__new__"
-      }
-    );
-
-    expect(duplicate.extensionTabSelection).toBe("routed-tab");
-  });
-
   it("uses the first available resubmit suffix when a copied name exists", () => {
     const duplicate = buildDuplicateRunConfiguration(
       run({ workflowId: browserWorkflow.manifest.id, input: { subjectFiles: ["C:\\runs\\inputs\\subject.png"] } }),
       {
         workflow: browserWorkflow,
-        compatibleClients: [],
         existingRuns: [
           run({ workflowId: browserWorkflow.manifest.id, name: "Source run", input: {} }),
           run({ workflowId: browserWorkflow.manifest.id, name: "Source run (1)", input: {} })
         ],
-        newExtensionTabValue: "__new__"
       }
     );
 
@@ -193,12 +138,10 @@ describe("duplicate run configuration", () => {
       run({ workflowId: browserWorkflow.manifest.id, name: "Source run (1)", input: { subjectFiles: ["C:\\runs\\inputs\\subject.png"] } }),
       {
         workflow: browserWorkflow,
-        compatibleClients: [],
         existingRuns: [
           run({ workflowId: browserWorkflow.manifest.id, name: "Source run", input: {} }),
           run({ workflowId: browserWorkflow.manifest.id, name: "Source run (1)", input: {} })
         ],
-        newExtensionTabValue: "__new__"
       }
     );
 
@@ -208,7 +151,7 @@ describe("duplicate run configuration", () => {
   it("keeps blank source run names blank", () => {
     const duplicate = buildDuplicateRunConfiguration(
       run({ workflowId: browserWorkflow.manifest.id, name: "   ", input: { subjectFiles: ["C:\\runs\\inputs\\subject.png"] } }),
-      { workflow: browserWorkflow, compatibleClients: [], existingRuns: [], newExtensionTabValue: "__new__" }
+      { workflow: browserWorkflow, existingRuns: [] }
     );
 
     expect(duplicate.name).toBe("");
@@ -223,7 +166,7 @@ describe("duplicate run configuration", () => {
           secondaryFiles: ["C:\\runs\\inputs\\secondary.png"]
         }
       }),
-      { workflow: profileWorkflow, compatibleClients: [], newExtensionTabValue: "__new__" }
+      { workflow: profileWorkflow }
     );
 
     expect(duplicate.values).toMatchObject({

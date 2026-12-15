@@ -1,10 +1,14 @@
 # Workflow Plugin Architecture
 
+## SDK compatibility
+
+Use `"pluginApiVersion": "2"` for the integrated browser, manual tabs and isolated local pages. This requires Navoke 0.3.0 or later. Desktop 0.2.0 only accepts API 1. Navoke 0.3.0 still loads compatible API 1 plugins. Plugins that depended on the retired Chrome extension must migrate before use. Keep workflow IDs stable and finish active runs before updating a plugin.
+
 ## Summary
 
-Navoke will support trusted local workflow plugins installed per user. The Electron main process will discover installed plugin packages, load their workflow definitions into the runtime registry, and snapshot plugin identity onto every run so a project can report when a workflow plugin is missing or the installed version does not match the run.
+Navoke supports trusted local workflow plugins installed per user. The Electron main process discovers installed plugin packages, loads their workflow definitions into the runtime registry, and snapshots plugin identity onto every run so a project can report when a workflow plugin is missing or the installed version does not match the run.
 
-This first version is a local developer/plugin-author model. Plugins are trusted JavaScript modules and run with the same process privileges as built-in workflows. Sandboxing, signing, marketplace distribution, and review workflows are out of scope for v1.
+Plugins are trusted JavaScript modules and run with the same process privileges as built-in workflows. Review the source and capabilities before approving installation.
 
 ## Current Shape
 
@@ -31,7 +35,7 @@ Each installed plugin version contains a `plugin.json` manifest:
   "id": "vendor.example",
   "name": "Vendor Example",
   "version": "0.1.0",
-  "pluginApiVersion": "1",
+  "pluginApiVersion": "2",
   "entrypoint": "dist/index.js",
   "workflows": ["vendor.example.workflow"],
   "capabilities": ["filesystem.artifacts", "browser"]
@@ -69,20 +73,20 @@ Resume and duplicate flows must check that the required workflow/plugin is avail
 
 ## SDK Boundary
 
-Workflow-facing APIs are exposed through a public workflow SDK module. New plugin workflows should use this SDK boundary instead of importing from `src/main/runtime`, `src/main/utils`, `src/main/automation`, or `src/main/extension`.
+Workflow-facing APIs are exposed through a public workflow SDK module. New plugin workflows should use this SDK boundary instead of importing from `src/main/runtime`, `src/main/utils`, `src/main/automation`.
 
 The SDK exposes:
 
 - workflow contract types
 - file/artifact helpers
 - browser automation helpers
-- extension capability handles
+- integrated Chromium by default for browser plugins, with manual tabs, automated pages and isolated local rendering via `sdk.browser`
 - common workflow errors
 - abort-aware sleep
 
 ## Install And Uninstall
 
-V1 installation accepts a local plugin folder path. The app validates `plugin.json`, copies the folder into the user plugin directory, reloads the workflow registry, and reports plugin load errors without preventing the project from opening.
+Use a local plugin folder or review a GitHub repository. GitHub installation pins the reviewed main-branch commit. The app validates `plugin.json`, copies the folder into the user plugin directory, reloads the workflow registry, and reports plugin load errors without preventing the project from opening.
 
 Uninstall removes an installed plugin version from the user plugin directory and reloads the registry. Active runs are not migrated. Historical runs keep their snapshot metadata and can report the missing plugin later.
 
