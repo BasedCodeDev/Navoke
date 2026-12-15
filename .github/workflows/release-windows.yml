@@ -3,6 +3,11 @@ name: Release desktop installers
 on:
   pull_request:
     branches: [main]
+    paths-ignore:
+      - "website/**"
+      - ".github/workflows/pages.yml"
+      - "scripts/check-site.mjs"
+      - "scripts/preview-linux.mjs"
   push:
     tags:
       - "v*.*.*"

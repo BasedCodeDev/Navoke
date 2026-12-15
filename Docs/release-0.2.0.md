@@ -2,7 +2,7 @@
 
 The browser controller from this release is retired. See [current migration guidance](chromium-plugins.md).
 
-Navoke now has a per-user Linux x64 installer, keeps run history portable when projects move, and installs workflow plugins from public GitHub repositories.
+Navoke now runs from source on Linux, keeps run history portable when projects move, and installs workflow plugins from public GitHub repositories.
 
 ### Upgrading from v0.1.4
 
@@ -19,17 +19,15 @@ Navoke now has a per-user Linux x64 installer, keeps run history portable when p
 
 **Windows x64** — Download [Navoke-Setup-0.2.0-x64.exe](https://github.com/BasedCodeDev/Navoke/releases/download/v0.2.0/Navoke-Setup-0.2.0-x64.exe) and the [SHA-256 checksum](https://github.com/BasedCodeDev/Navoke/releases/download/v0.2.0/Navoke-Setup-0.2.0-x64.exe.sha256). This installer is unsigned. Windows SmartScreen may ask for confirmation.
 
-**Linux x86_64** — Download [Navoke-Setup-0.2.0-linux-x64.run](https://github.com/BasedCodeDev/Navoke/releases/download/v0.2.0/Navoke-Setup-0.2.0-linux-x64.run) and the [SHA-256 checksum](https://github.com/BasedCodeDev/Navoke/releases/download/v0.2.0/Navoke-Setup-0.2.0-linux-x64.run.sha256). This unsigned installer targets glibc-based Linux desktops with Electron and Chromium system libraries and unprivileged user namespaces. Run these commands in the download folder as your desktop user, without sudo.
+**Linux x86_64** — The first Linux installer is available with [Navoke 0.3.0](https://github.com/BasedCodeDev/Navoke/releases/tag/v0.3.0). [Run from source](https://github.com/BasedCodeDev/Navoke/tree/v0.2.0#run-on-linux) on a graphical desktop with Node.js 22 and npm.
 
 ```bash
-sha256sum -c Navoke-Setup-0.2.0-linux-x64.run.sha256 &&
-  bash Navoke-Setup-0.2.0-linux-x64.run
+git clone --branch v0.2.0 --depth 1 https://github.com/BasedCodeDev/Navoke.git
+cd Navoke
+npm ci
+npm start
 ```
 
-Open Navoke from the application menu or run `~/.local/opt/navoke/navoke`. The package includes Chromium, the CLI and agent skill. Use **Agent Setup** for the CLI launcher and skills. Install workflow plugins separately. Close the app before upgrading.
-
-[Linux requirements and uninstall instructions](https://github.com/BasedCodeDev/Navoke#linux-installer) · [Run from source](https://github.com/BasedCodeDev/Navoke/tree/v0.2.0#run-on-linux)
-
-The separate Model Renderer plugin has a known Linux FBX preview issue in headless testing.
+For Playwright plugins, also run `npx playwright install chromium`. The Model Renderer plugin has a known Linux FBX preview issue in headless testing.
 
 [Full changes since v0.1.4](https://github.com/BasedCodeDev/Navoke/compare/v0.1.4...v0.2.0)

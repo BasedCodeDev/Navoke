@@ -109,7 +109,7 @@ The installer and checksum stay under `release/`. The check uses a temporary hom
 
 ## Windows installer
 
-[Download Navoke v0.3.0 for Windows x64](https://github.com/BasedCodeDev/Navoke/releases/latest) or [view release notes](https://github.com/BasedCodeDev/Navoke/blob/main/Docs/release-0.3.0.md). The installer is unsigned, so Windows SmartScreen may ask you to confirm that you want to run it. The installer includes the Chromium runtime used by Playwright workflows. Install workflow plugins separately.
+[Download Navoke v0.3.0 for Windows x64](https://github.com/BasedCodeDev/Navoke/releases/download/v0.3.0/Navoke-Setup-0.3.0-x64.exe) or [view release notes](https://github.com/BasedCodeDev/Navoke/blob/main/Docs/release-0.3.0.md). The installer is unsigned, so Windows SmartScreen may ask you to confirm that you want to run it. The installer includes the Chromium runtime used by Playwright workflows. Install workflow plugins separately.
 
 The Chrome extension has been retired. Upgrade affected plugins under **Plugins** before creating runs. Existing history and artifacts remain accessible. Navoke does not change your Chrome installation.
 
