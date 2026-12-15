@@ -1,17 +1,37 @@
-name: Release Windows installer
+name: Release desktop installers
 
 on:
   pull_request:
     branches: [main]
+    paths-ignore:
+      - "website/**"
+      - ".github/workflows/pages.yml"
+      - "scripts/check-site.mjs"
+      - "scripts/preview-linux.mjs"
   push:
     tags:
       - "v*.*.*"
 
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release missing both Linux assets (for example v0.3.0)
+        type: string
+        required: true
+
 permissions:
   contents: read
 
+concurrency:
+  group: installers-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+
 jobs:
   release-windows:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 45
     env:
@@ -82,7 +102,7 @@ jobs:
           if (Test-Path (Join-Path $installDir 'resources\extension')) {
             throw "Retired browser resources found in package."
           }
-          node scripts/smoke-windows-package.cjs $executable
+          node scripts/smoke-package.cjs $executable
           if ($LASTEXITCODE -ne 0) { throw "Packaged smoke test failed." }
           $env:NAVOKE_TEST_EXECUTABLE = $executable
           npx playwright test integrated-browser --workers=1
@@ -152,36 +172,87 @@ jobs:
           node scripts/verify-package.cjs "$dir/Navoke.exe"
           if ($LASTEXITCODE -ne 0) { throw "Upgraded package audit failed." }
 
-  draft:
-    needs: upgrade-windows
-    if: github.event_name == 'push'
+  release-linux:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Verify package version and release source
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test "$RELEASE_TAG" = "v$(node -p 'require("./package.json").version')"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            # Use the updated packaging scripts with the original application.
+            git diff --exit-code "refs/tags/$RELEASE_TAG" HEAD -- src public extension .agents/skills package-lock.json index.html ':(top,glob)*.config.*' ':(top,glob)tsconfig*.json'
+            gh release view "$RELEASE_TAG" --json assets > "$RUNNER_TEMP/assets.json"
+            jq -e '[.assets[].name | select(endswith("-linux-x64.run") or endswith("-linux-x64.run.sha256"))] | length == 0' "$RUNNER_TEMP/assets.json"
+          fi
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npx playwright install-deps chromium
+      - run: npm run package:linux
+      - name: Verify checksum, rollback, upgrade and installed app
+        run: xvfb-run -a bash scripts/check-linux-download.sh --smoke
+      - uses: actions/upload-artifact@v7
+        with:
+          name: navoke-linux-${{ github.sha }}
+          path: |
+            release/Navoke-Setup-*-linux-x64.run
+            release/Navoke-Setup-*-linux-x64.run.sha256
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    needs: [upgrade-windows, release-linux]
+    if: >-
+      !cancelled() && needs.release-linux.result == 'success' &&
+      ((github.event_name == 'push' && needs.upgrade-windows.result == 'success') ||
+       github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
     permissions:
       contents: write
-    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v8
         with:
-          name: navoke-windows-${{ github.sha }}
-          path: release
-      - name: Create draft GitHub release
-        shell: pwsh
+          pattern: navoke-*-${{ github.sha }}
+          merge-multiple: true
+          path: assets
+      - name: Create one draft or add Linux files to the selected release
+        working-directory: assets
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          $tag = $env:GITHUB_REF_NAME
-          $env:INSTALLER = "release/Navoke-Setup-$($tag.Substring(1))-x64.exe"
-          $env:CHECKSUM = "$env:INSTALLER.sha256"
-          $PSNativeCommandUseErrorActionPreference = $false
-          $draft = gh release view $tag --json isDraft --jq .isDraft 2>$null
-          if ($LASTEXITCODE -eq 0) {
-            if ($draft -ne 'true') { throw "Refusing to replace assets on published release $tag." }
-            gh release upload $tag $env:INSTALLER $env:CHECKSUM --clobber
-          } else {
-            gh release create $tag $env:INSTALLER $env:CHECKSUM --draft --verify-tag --title "Navoke $tag" --notes-file "Docs/release-$($tag.Substring(1)).md"
-          }
-          if ($LASTEXITCODE -ne 0) {
-            throw "Could not create or update release $tag."
-          }
+          base="Navoke-Setup-${RELEASE_TAG#v}"
+          files=("$base-linux-x64.run" "$base-linux-x64.run.sha256")
+          sha256sum -c "$base-linux-x64.run.sha256"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            gh release upload "$RELEASE_TAG" "${files[@]}"
+          else
+            sha256sum -c "$base-x64.exe.sha256"
+            files+=("$base-x64.exe" "$base-x64.exe.sha256")
+            if draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft); then
+              if [[ "$draft" != true ]]; then
+                echo "Refusing to replace assets on published release $RELEASE_TAG." >&2
+                exit 1
+              fi
+              gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
+            else
+              gh release create "$RELEASE_TAG" --verify-tag --draft --title "Navoke $RELEASE_TAG" \
+                --notes-file "../Docs/release-${RELEASE_TAG#v}.md" "${files[@]}"
+            fi
+          fi

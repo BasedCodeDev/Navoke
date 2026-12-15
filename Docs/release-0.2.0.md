@@ -19,7 +19,7 @@ Navoke now runs from source on Linux, keeps run history portable when projects m
 
 **Windows x64** — Download [Navoke-Setup-0.2.0-x64.exe](https://github.com/BasedCodeDev/Navoke/releases/download/v0.2.0/Navoke-Setup-0.2.0-x64.exe) and the [SHA-256 checksum](https://github.com/BasedCodeDev/Navoke/releases/download/v0.2.0/Navoke-Setup-0.2.0-x64.exe.sha256). This installer is unsigned. Windows SmartScreen may ask for confirmation.
 
-**Linux x86_64** — A packaged installer is coming soon. [Run from source](https://github.com/BasedCodeDev/Navoke/tree/v0.2.0#run-on-linux) on a graphical desktop with Node.js 22 and npm.
+**Linux x86_64** — The first Linux installer is available with [Navoke 0.3.0](https://github.com/BasedCodeDev/Navoke/releases/tag/v0.3.0). [Run from source](https://github.com/BasedCodeDev/Navoke/tree/v0.2.0#run-on-linux) on a graphical desktop with Node.js 22 and npm.
 
 ```bash
 git clone --branch v0.2.0 --depth 1 https://github.com/BasedCodeDev/Navoke.git

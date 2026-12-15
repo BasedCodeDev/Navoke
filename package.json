@@ -25,7 +25,11 @@
     "prebuild:main": "node -e \"require('node:fs').rmSync('dist/main',{recursive:true,force:true})\"",
     "build:main": "tsc -p tsconfig.main.json && tsc -p tsconfig.preload.json",
     "build:cli": "tsc -p tsconfig.cli.json",
-    "prepare:browser:win": "cross-env PLAYWRIGHT_BROWSERS_PATH=.playwright-browsers playwright install chromium",
+    "prepare:browser:win": "npm run prepare:browser",
+    "prepare:browser": "cross-env PLAYWRIGHT_BROWSERS_PATH=.playwright-browsers playwright install chromium",
+    "package:linux": "npm run build && npm run prepare:browser && electron-builder --linux dir --x64 --publish never && bash scripts/package-linux.sh",
+    "draft:site": "npm run build:site",
+    "test:site": "npm run build:site && node scripts/check-site.mjs",
     "package:win": "npm run build && npm run prepare:browser:win && electron-builder --win nsis --x64 --publish never",
     "package:win:dir": "npm run build && npm run prepare:browser:win && electron-builder --win dir --x64",
     "start": "npm run build && electron dist/main/main.js",
@@ -34,6 +38,7 @@
     "test:watch": "vitest",
     "pretest:e2e": "npm run build",
     "test:e2e": "playwright test",
+    "preview:linux": "node scripts/preview-linux.mjs",
     "preview:site": "vite preview --config website/vite.config.ts --host 127.0.0.1 --port 4174 --strictPort"
   },
   "dependencies": {

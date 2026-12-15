@@ -5,7 +5,6 @@ const { spawn, spawnSync } = require("node:child_process");
 const verifyPackage = require("./verify-package.cjs");
 
 async function main() {
-  if (process.platform !== "win32") throw new Error("The packaged-app smoke test requires Windows.");
   const executablePath = path.resolve(process.argv[2] || "");
   if (!executablePath || !fs.existsSync(executablePath)) {
     throw new Error(`Packaged Navoke executable not found: ${executablePath || "<missing>"}`);
@@ -24,15 +23,17 @@ async function main() {
   );
 
   const output = [];
+  // A development browser cache can hide missing binaries in the package.
+  const env = { ...process.env, NAVOKE_USER_DATA_DIR: userDataDir };
+  delete env.PLAYWRIGHT_BROWSERS_PATH;
   const child = spawn(executablePath, ["--disable-gpu"], {
-    env: { ...process.env, NAVOKE_USER_DATA_DIR: userDataDir },
+    env,
     stdio: ["ignore", "pipe", "pipe"],
     windowsHide: true
   });
   child.stdout.on("data", (chunk) => output.push(String(chunk)));
   child.stderr.on("data", (chunk) => output.push(String(chunk)));
 
-  let sessionId;
   try {
     const pointerPath = path.join(projectDir, ".navoke", "runtime.json");
     const pointer = await waitForJsonFile(pointerPath, child, output, 60_000);
@@ -73,17 +74,19 @@ async function main() {
       throw new Error(`Packaged plugin workflow failed: ${JSON.stringify(completed)}`);
     }
 
-    const session = await fetchJson(`${apiBaseUrl}/api/lab/sessions`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ mode: "playwright", targetUrl: "about:blank", profileName: "release-smoke" })
-    });
-    sessionId = session.id;
-    if (!sessionId || session.mode !== "playwright" || session.url !== "about:blank") {
-      throw new Error(`Unexpected Workflow Lab session: ${JSON.stringify(session)}`);
+    // Exercise navigation and script execution without external network access.
+    const targetUrl = "data:text/html," + encodeURIComponent("<script>document.title = 'Navoke ready'</script>");
+    for (const headless of [true, false]) {
+      const session = await fetchJson(`${apiBaseUrl}/api/lab/sessions`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ mode: "playwright", targetUrl, headless, profileName: `release-smoke-${headless}` })
+      });
+      if (!session.id || session.mode !== "playwright" || session.title !== "Navoke ready") {
+        throw new Error(`Unexpected Workflow Lab session: ${JSON.stringify(session)}`);
+      }
+      await fetchJson(`${apiBaseUrl}/api/lab/sessions/${session.id}`, { method: "DELETE" });
     }
-    await fetchJson(`${apiBaseUrl}/api/lab/sessions/${sessionId}`, { method: "DELETE" });
-    sessionId = undefined;
 
     process.stdout.write(
       `${JSON.stringify({ executablePath, plugin: plugin.pluginId, workflows: workflowIds.length, pluginRun: "ok", playwright: "ok" })}\n`
@@ -151,6 +154,10 @@ function assertEqual(actual, expected, label) {
 
 function terminateProcessTree(child) {
   if (!child.pid || child.exitCode !== null) return;
+  if (process.platform === "linux") {
+    child.kill();
+    return;
+  }
   spawnSync("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
 }
 

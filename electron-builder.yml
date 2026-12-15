@@ -51,3 +51,8 @@ nsis:
   shortcutName: Navoke
   license: LICENSE
   artifactName: Navoke-Setup-${version}-${arch}.${ext}
+
+linux:
+  executableName: navoke
+  category: Utility
+  icon: public/assets/app-icon.png
