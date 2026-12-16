@@ -32,6 +32,7 @@ export const pluginManifestSchema = z.object({
   pluginApiVersion: z.string().min(1),
   entrypoint: relativeEntrypointSchema,
   workflows: z.array(pluginIdSchema).min(1),
+  agentInstructions: z.record(pluginIdSchema, z.string().regex(/\.md$/i, "Expected a Markdown file.")).optional(),
   capabilities: z.array(workflowPluginCapabilitySchema).default([])
 });
 
@@ -39,7 +40,12 @@ export type PluginManifest = z.infer<typeof pluginManifestSchema>;
 
 export function parsePluginManifest(raw: unknown): PluginManifest {
   const parsed = pluginManifestSchema.safeParse(raw);
-  if (parsed.success) return parsed.data;
+  if (parsed.success) {
+    for (const id of Object.keys(parsed.data.agentInstructions ?? {})) {
+      if (!parsed.data.workflows.includes(id)) throw new Error(`Undeclared workflow in agentInstructions: ${id}`);
+    }
+    return parsed.data;
+  }
   if (parsed.error.issues.some(issue => issue.message === RETIRED_BROWSER_MESSAGE)) {
     throw new Error(RETIRED_BROWSER_MESSAGE);
   }

@@ -241,6 +241,27 @@ navoke --project <project-dir> delete <runId>
 navoke plugins
 ```
 
+### Agent instructions for workflows
+
+Run `navoke workflows` to find a workflow by its description and optional `agentInstructions.summary`. Before preparing inputs, run `navoke workflow <workflowId>` to read the full guide in `workflow.agentInstructions.markdown`. Aliases resolve to the same guide. The local API serves the same list at `GET /api/workflows` and a single matching entry with its guide at `GET /api/workflows?id=<workflowId>`. An unknown ID returns an empty array.
+
+Plugin authors can add an optional mapping to `plugin.json` using declared workflow IDs.
+
+```json
+{
+  "agentInstructions": {
+    "navoke.hunyuan.global.image-to-model": "skills/image-to-model.md",
+    "navoke.hunyuan.global.inspect": "skills/inspect.md"
+  }
+}
+```
+
+Include each referenced UTF-8 Markdown file in the plugin release. Use relative paths with forward slashes inside the plugin directory. A missing, empty or invalid guide, a file over 64 KiB or a mapping for an undeclared workflow prevents loading that version. Workflows without mappings continue to work as before.
+
+Start with an optional Markdown heading and a one-line description of when to use the workflow. Discovery shows up to 240 characters of the first nonblank, non-heading line. Then explain input preparation, useful prompt examples, common mistakes, manual steps, safe recovery and how to verify the output. For example, a model generation guide can explain how to split a turnaround into individual PNGs and check the exported model for textures.
+
+Guides are advice from the installed plugin. They grant no permissions and do not change input validation. Run **Agent Setup** to update the shared skill once. Subsequent plugin updates and rollbacks change the available guides automatically.
+
 ### Install workflow plugins
 
 The workflow plugins live in separate repositories. Each repository root contains its own manifest, compiled entrypoint, source and tests.

@@ -1,4 +1,5 @@
 import { ApiServer } from "../../src/main/api/server";
+import { runCli } from "../../src/cli";
 import { createWorkflowRegistry } from "../../src/main/workflows";
 import fs from "node:fs";
 import os from "node:os";
@@ -92,6 +93,34 @@ describe("PluginManager", () => {
     expect(manager.listWorkflowRegistrations()).toHaveLength(1);
     expect(manager.listWorkflowRegistrations()[0].plugin.id).toBe("vendor.example");
     expect(manager.listWorkflowRegistrations()[0].definition.manifest.id).toBe("vendor.example.workflow");
+    expect(manager.listWorkflowRegistrations()[0].agentInstructions).toBeUndefined();
+  });
+
+  it("rejects undeclared, missing, unsafe or unusable guides without replacing the active plugin", async () => {
+    const manager = new PluginManager(tempDir("navoke-guides-"));
+    await manager.installFromPath(createPluginSource(id, "1.0.0", workflow));
+    const install = (file: string, key = workflow) => {
+      const source = createPluginSource(id, "1.0.1", workflow, { agentInstructions: { [key]: file } });
+      fs.writeFileSync(path.join(source, "large.md"), "x".repeat(65537));
+      fs.writeFileSync(path.join(source, "empty.md"), "# Just a heading");
+      return manager.installFromPath(source);
+    };
+    await expect(install("missing.md", "vendor.other")).rejects.toThrow(/undeclared workflow/i);
+    await expect(install("dist/index.js")).rejects.toThrow(/Markdown/);
+    for (const file of ["../outside.md", "/root.md", "C:\\test.md", "missing.md", "empty.md", "large.md"]) {
+      await expect(install(file)).rejects.toThrow(/agentInstructions/);
+    }
+    expect(manager.listWorkflowRegistrations()[0].plugin.version).toBe("1.0.0");
+  });
+
+  it("does not read through a guide directory linked outside the package", async () => {
+    const manager = new PluginManager(tempDir("navoke-guides-"));
+    const source = createPluginSource(id, "1.0.0", workflow, { agentInstructions: { [workflow]: "skills/guide.md" } });
+    const outside = tempDir("navoke-outside-");
+    fs.writeFileSync(path.join(outside, "guide.md"), "External content");
+    fs.symlinkSync(outside, path.join(source, "skills"), "junction");
+    await expect(manager.installFromPath(source)).rejects.toThrow(/agentInstructions/);
+    expect(manager.listWorkflowRegistrations()).toEqual([]);
   });
 
   it("updates a local plugin with one registration and a reversible previous version", async () => {
@@ -270,18 +299,35 @@ describe("PluginManager", () => {
       expect(response.ok).toBe(true);
       return response.json();
     }
+    async function cli(...args: string[]) {
+      const output: string[] = [];
+      const code = await runCli(["--api-url", server.baseUrl, ...args], { stdout: line => output.push(line) });
+      expect(code).toBe(0);
+      return JSON.parse(output[0]);
+    }
     try {
       const { preview } = await post("github/preview", { url });
       expect(workflows.size).toBe(0);
       await post("github/install", { token: preview.token });
       expect(workflows.get(workflow)?.plugin.version).toBe("1.0.0");
+      const list = await cli("workflows");
+      expect(list.workflows[0].agentInstructions).toEqual({ summary: "Use this workflow for testing." });
+      const detail = await cli("workflow", "vendor.old");
+      expect(detail.workflow.manifest.id).toBe(workflow);
+      expect(detail.workflow.agentInstructions.markdown).toContain("Procedure for 1.0.0");
       expect(await post("github/preview", { pluginId: id })).toEqual({ preview: null });
       remote.version = "1.0.1";
       const update = await post("github/preview", { pluginId: id });
       await post("github/install", { token: update.preview.token });
       expect(workflows.get(workflow)?.plugin.version).toBe("1.0.1");
+      const guide = async () => (await cli("workflow", workflow)).workflow.agentInstructions.markdown;
+      expect(await guide()).toContain("Procedure for 1.0.1");
       await post("rollback", { pluginId: id });
       expect(workflows.get(workflow)?.plugin.version).toBe("1.0.0");
+      expect(await guide()).toContain("Procedure for 1.0.0");
+      const removed = await fetch(server.baseUrl + "/api/plugins/" + id, { method: "DELETE" });
+      expect(removed.ok).toBe(true);
+      expect(await (await fetch(server.baseUrl + "/api/workflows?id=vendor.old")).json()).toEqual([]);
     } finally {
       await server.stop();
     }
@@ -305,7 +351,9 @@ function setup() {
       async downloadGithubPlugin(request: string, destination: string) {
         expect(request).toBe(url);
         remote.destination = destination;
-        fs.cpSync(createPluginSource(id, remote.version, workflow), destination, { recursive: true });
+        const source = createPluginSource(id, remote.version, workflow, { agentInstructions: { [workflow]: "guide.md" } });
+        fs.cpSync(source, destination, { recursive: true });
+        fs.writeFileSync(path.join(destination, "guide.md"), `# Test\n\nUse this workflow for testing.\n\nProcedure for ${remote.version}`);
         const entry = path.join(destination, "dist", "index.js");
         fs.appendFileSync(entry, remote.broken ? "throw Error('invalid factory');" :
           `require("node:fs").writeFileSync(${JSON.stringify(remote.executionMarker)}, "loaded");`);
@@ -334,7 +382,7 @@ function createPluginSource(
   pluginId: string,
   version: string,
   workflowId: string,
-  overrides: Partial<{ pluginApiVersion: string }> = {}
+  overrides: Partial<{ pluginApiVersion: string; agentInstructions: Record<string, string> }> = {}
 ): string {
   const dir = tempDir("navoke-plugin-source-");
   const distDir = path.join(dir, "dist");
@@ -349,6 +397,7 @@ function createPluginSource(
         pluginApiVersion: overrides.pluginApiVersion ?? WORKFLOW_PLUGIN_API_VERSION,
         entrypoint: "dist/index.js",
         workflows: [workflowId],
+        agentInstructions: overrides.agentInstructions,
         capabilities: ["filesystem.artifacts"]
       },
       null,
@@ -370,6 +419,7 @@ module.exports = {
     return [{
       manifest: {
         id: ${JSON.stringify(workflowId)},
+        aliases: ["vendor.old"],
         title: ${JSON.stringify(workflowId)},
         description: "Test plugin workflow",
         category: "utility",

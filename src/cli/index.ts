@@ -125,8 +125,11 @@ export async function runCli(argv = process.argv.slice(2), deps: CliDeps = {}): 
         return 0;
       }
       case "workflow": {
-        const workflows = await request<Array<{ manifest?: { id?: string; aliases?: string[] } }>>(runtime.apiUrl, "GET", "/api/workflows");
         const requestedWorkflowId = canonicalWorkflowId(parsed.workflowId);
+        // Older hosts ignore the filter and return the full list.
+        const workflows = await request<Array<{ manifest?: { id?: string; aliases?: string[] } }>>(
+          runtime.apiUrl, "GET", `/api/workflows?id=${encodeURIComponent(requestedWorkflowId)}`
+        );
         const workflow = workflows.find((item) => item.manifest?.id === requestedWorkflowId || item.manifest?.aliases?.includes(requestedWorkflowId));
         if (!workflow) throw new Error(`Workflow not found: ${parsed.workflowId}`);
         writeJson(stdout, { ok: true, ...context, workflow });
