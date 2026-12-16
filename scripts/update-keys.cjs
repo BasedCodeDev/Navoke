@@ -24,7 +24,8 @@ if (mode === "embed") {
 async function signInstallers() {
   const privateKey = createPrivateKey(process.env.NAVOKE_UPDATE_PRIVATE_KEY);
   const version = require("../package.json").version;
-  const suffixes = process.env.GITHUB_EVENT_NAME === "workflow_dispatch" ? ["linux-x64.run"] : ["linux-x64.run", "x64.exe"];
+  const linuxOnly = process.env.GITHUB_EVENT_NAME === "workflow_dispatch" && !process.env.NAVOKE_WINDOWS_RUN;
+  const suffixes = linuxOnly ? ["linux-x64.run"] : ["linux-x64.run", "x64.exe"];
   for (const suffix of suffixes) {
     const name = `Navoke-Setup-${version}-${suffix}`;
     const file = path.join(process.argv[3], name + ".sha256");

@@ -18,6 +18,10 @@ on:
         description: Existing release missing all Linux assets (for example v0.3.0)
         type: string
         required: true
+      windows_run:
+        description: Optional tag run ID with both Windows checks passed, only for an empty draft
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -29,6 +33,7 @@ concurrency:
 env:
   NAVOKE_UPDATE_PUBLIC_KEY: ${{ vars.NAVOKE_UPDATE_PUBLIC_KEY }}
   NAVOKE_REQUIRE_UPDATE_KEY: ${{ github.event_name != 'pull_request' }}
+  NAVOKE_WINDOWS_RUN: ${{ inputs.windows_run }}
   RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
@@ -191,15 +196,14 @@ jobs:
 
       - name: Verify package version and release source
         if: github.event_name != 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           test "$RELEASE_TAG" = "v$(node -p 'require("./package.json").version')"
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             # Use the updated packaging scripts with the original application.
             git diff --exit-code "refs/tags/$RELEASE_TAG" HEAD -- src public extension .agents/skills package-lock.json index.html ':(top,glob)*.config.*' ':(top,glob)tsconfig*.json'
-            gh release view "$RELEASE_TAG" --json assets > "$RUNNER_TEMP/assets.json"
-            jq -e '[.assets[].name | select(endswith("-linux-x64.run") or endswith("-linux-x64.run.sha256") or endswith("-linux-x64.run.sha256.sig"))] | length == 0' "$RUNNER_TEMP/assets.json"
+            if [[ -n "$NAVOKE_WINDOWS_RUN" ]]; then
+              git diff --exit-code "refs/tags/$RELEASE_TAG" HEAD -- . ':!scripts/check-app-update.cjs' ':!scripts/update-keys.cjs' ':!.github/workflows/release-windows.yml' ':!Docs/application-updates.md'
+            fi
           fi
 
       - run: npm ci
@@ -229,10 +233,33 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: read
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Verify backfill destination and recover a tested Windows installer if requested
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Only the release job can see unpublished drafts.
+          gh release view "$RELEASE_TAG" --json isDraft,assets > "$RUNNER_TEMP/release.json"
+          jq -e '[.assets[].name | select(contains("-linux-x64.run"))] | length == 0' "$RUNNER_TEMP/release.json"
+          if [[ -n "$NAVOKE_WINDOWS_RUN" ]]; then
+            [[ "$NAVOKE_WINDOWS_RUN" =~ ^[0-9]+$ ]]
+            jq -e '.isDraft and (.assets | length == 0)' "$RUNNER_TEMP/release.json"
+            sha=$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")
+            run="repos/$GITHUB_REPOSITORY/actions/runs/$NAVOKE_WINDOWS_RUN"
+            gh api "$run" | jq -e --arg sha "$sha" --arg tag "$RELEASE_TAG" '
+              .event == "push" and .head_sha == $sha and .head_branch == $tag and
+              .path == ".github/workflows/release-windows.yml"'
+            gh api "$run/jobs" | jq -e '
+              [.jobs[] | select(.conclusion == "success") | .name] |
+              contains(["release-windows", "upgrade-windows"])'
+            gh run download "$NAVOKE_WINDOWS_RUN" --name "navoke-windows-$sha" --dir assets
+          fi
       - uses: actions/download-artifact@v8
         with:
           pattern: navoke-*-${{ github.sha }}
@@ -252,6 +279,11 @@ jobs:
           files=("$base-linux-x64.run" "$base-linux-x64.run.sha256" "$base-linux-x64.run.sha256.sig")
           sha256sum -c "$base-linux-x64.run.sha256"
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            if [[ -n "$NAVOKE_WINDOWS_RUN" ]]; then
+              sha256sum -c "$base-x64.exe.sha256"
+              files+=("$base-x64.exe" "$base-x64.exe.sha256" "$base-x64.exe.sha256.sig")
+              test "$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft)" = true
+            fi
             gh release upload "$RELEASE_TAG" "${files[@]}"
           else
             sha256sum -c "$base-x64.exe.sha256"

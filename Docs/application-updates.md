@@ -19,6 +19,8 @@ Projects, preferences, persistent browser profiles and installed plugins remain 
 
 The [Navoke release public key](navoke-update-public.pem) has SHA-256 fingerprint `3e5f98626afb3bd2541ac1ac5ce8db0d856a8f3fe3b25d2ce40a91b1b333a914` over the DER-encoded SPKI. Save a trusted copy as `public.pem`.
 
+If Linux CI fails after both Windows jobs pass, create an empty draft for the original tag. Run the installer workflow manually with the tag and the successful Windows build’s workflow run ID in `windows_run`. This validates the original source, rebuilds Linux, downloads the exact Windows artifact from the tag run and signs both checksums. Recovery refuses a published or nonempty draft. Leave `windows_run` blank for a Linux-only backfill.
+
 For offline verification, set `file` to the installer filename and run `openssl pkeyutl -verify -pubin -inkey public.pem -rawin -in "$file.sha256" -sigfile "$file.sha256.sig"` with a trusted copy of the public key, then `sha256sum -c "$file.sha256"` from the download directory. Preserve checksum line endings. These signatures cover the versioned filename and installer digest. Release notes come from GitHub and render as plain text. Windows Authenticode and SmartScreen are separate.
 
 ## Recovery and validation
