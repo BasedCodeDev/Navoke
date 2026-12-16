@@ -1,6 +1,6 @@
 ---
 name: workflow-lab
-description: Use for Workflow Lab page inspection, integrated Chromium and managed Playwright calibration, session recovery and testing.
+description: Use for Workflow Lab page inspection, integrated Chromium calibration, session recovery and testing.
 ---
 
 # Workflow Lab
@@ -15,12 +15,11 @@ Workflow Lab is the repo's interactive harness for learning a target site's DOM,
 - `src/main/api/server.ts` exposes the local Lab API.
 - `src/renderer/App.tsx`: Workflow Lab UI.
 - `src/renderer/lib/api.ts`: renderer-side Lab types and API helpers.
-- `tests/unit/workflowLab*.test.ts`: Session ownership and managed profile coverage.
+- `tests/unit/workflowLab*.test.ts`: Integrated tab ownership and compatibility coverage.
 
-## Lab Modes
+## Integrated session
 
-- Use `integrated` by default. Supply the public HTTPS target URL. The visible Lab tab shares the Navoke browser session. Sign in manually. Pause an owning workflow before changing its page.
-- Use `playwright` mode when a separate automation profile is acceptable and Playwright can own the page.
+- Use `integrated` mode. Supply the public HTTPS target URL. The visible Lab tab shares the Navoke browser session. Sign in manually. Pause an owning workflow before changing its page.
 
 ## Investigation Loop
 
@@ -39,7 +38,7 @@ Workflow Lab learns the page; the Navoke CLI proves the installed workflow. Use 
 1. Run the workflow through `navoke --project <project-dir> run ...` with real input files.
 2. Watch progress until the run completes or fails.
 3. On failure, use `navoke --project <project-dir> get <runId>` to capture the exact step, error, screenshot artifacts, trace artifact, and selector key involved.
-4. Use Workflow Lab against the live target page when it is still open. Match the workflow's browser profile owner/name when login or generated page state matters.
+4. Use Workflow Lab against the live target page when it is still open. Use the workflow’s own tab when login or generated page state matters.
 5. If the workflow closed the browser, inspect the Playwright trace snapshots from the failed run and reproduce the relevant state in Lab when possible.
 6. Patch the workflow defaults/helpers and renderer preset, add focused tests, rebuild, reload the installed plugin, and rerun with Navoke CLI.
 
@@ -60,7 +59,7 @@ Good failures include diagnostics: selector key, selector text, candidate count,
 
 ## Browser Plugin Calibration Patterns
 
-- Use persistent Playwright profiles for workflows that need login/session reuse.
+- Use the shared integrated session and confirm the active account before submission.
 - Detect an already logged-in state and continue automatically, but pause for real account checks.
 - For uploads, use Lab `attach-file` with the same input slots and file types as the workflow.
 - For action buttons, handle disabled-but-visible controls explicitly.
@@ -82,7 +81,7 @@ Prefer semantic wait conditions over sleeps. A bounded poll with diagnostics is 
 
 ## File Attachment
 
-In both browser modes, attach files directly with the page locator’s setInputFiles method.
+Attach files directly with the page locator’s setInputFiles method.
 
 ## Site-Specific Plugin Controllers
 

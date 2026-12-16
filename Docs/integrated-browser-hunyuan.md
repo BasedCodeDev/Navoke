@@ -30,10 +30,10 @@ The release workflow runs the integrated browser suite against the installed Win
 
 ## Running with the updated plugin
 
-1. Open a Navoke project. In **Browser**, open a regular tab at https://hy3d.tencent.ai and complete any login or verification manually. Then choose the Hunyuan Studio inspection workflow and select **Use the integrated browser**. Confirm Studio shows the geometry controls. Close the inspection session through Workflow Lab before starting a generation.
-2. Select the image-to-model workflow, enable the same checkbox, provide the matching front and rear PNGs and choose topology. The CLI equivalent is a normal image-to-model input with `"profileName": "navoke-integrated"` and `"headless": false`. This reserved profile name lets existing version 1 plugins opt in. SDK callers may instead explicitly pass `backend: "integrated"` to `sdk.browser.acquireManagedPage`.
+1. Open a Navoke project. In **Browser**, open a regular tab at https://hy3d.tencent.ai and complete any login or verification manually. Then start the Hunyuan Studio inspection workflow. Confirm Studio shows the geometry controls. Close the inspection session through Workflow Lab before starting a generation.
+2. Select the image-to-model workflow, provide the matching front and rear PNGs and choose topology. For the CLI, omit `profileName` and `headless`. Navoke supplies the integrated settings for Hunyuan 0.6.0.
 3. A new tab labelled with the run ID opens. Existing interactive tabs are left alone. Use the run's Lab session ID for inspection. Use **Pause and interact** and wait for manual control before changing anything. If the run asks for manual intervention, resolve it in the same tab and choose **Resume workflow** in that tab. Avoid clicking Generate yourself.
-4. Check the checkpoint, Lab captures, registered model and model manifest. An interrupted or ambiguous submission must be reconciled with Studio history before starting another run. There is no automatic resubmission or switch to another browser. A normal profile name or explicit `backend: "playwright"` retains the standalone implementation for a separately requested run.
+4. Check the checkpoint, Lab captures, registered model and model manifest. An interrupted or ambiguous submission must be reconciled with Studio history before starting another run. There is no automatic resubmission or switch to another browser.
 5. Verify the exported GLB has embedded images and geometry. Model Renderer 0.1.0 accepts OBJ, FBX or ZIP. Preserve the GLB and use a derived ZIP containing OBJ, MTL and referenced textures for the plugin's render check. Inspect both the PNG and metadata.
 
 ## Implementation and limits
@@ -50,9 +50,9 @@ The trusted shell adds a runtime key in the main process to local API requests, 
 
 ### SDK compatibility
 
-Declare both `browser.profile` and `browser.integrated` for the browser choice in profile-based forms. Check `sdk.browser.supportsIntegratedTabs` before requesting the integrated backend on older installations. Set `exclusiveIntegrated` for workflows that require one run per workflow ID in the shared session. This rejects a second active acquisition. Supply `runId` and the run abort signal for ownership and cleanup. Use the normal workflow manual wait to unlock interaction.
+Declare `browser.integrated` for integrated browser workflows. Check `sdk.browser.supportsIntegratedTabs` before requesting the integrated backend on older installations. Set `exclusiveIntegrated` for workflows that require one run per workflow ID in the shared session. This rejects a second active acquisition. Supply `runId` and the run abort signal for ownership and cleanup. Use the normal workflow manual wait to unlock interaction.
 
-Install the Playwright download listener before clicking export. Each automated tab accepts one expected transfer at a time, with a ten-minute completion deadline and optional `maxDownloadBytes`. Plugins validate and register outputs. Keep the separate Playwright runtime for standalone workflows and versions of Model Renderer before 0.2.0. See [the migration notes](chromium-plugins.md).
+Install the Playwright download listener before clicking export. Each automated tab accepts one expected transfer at a time, with a ten-minute completion deadline and optional `maxDownloadBytes`. Plugins validate and register outputs. See [the migration notes](chromium-plugins.md).
 
 ## Evidence before live authentication
 

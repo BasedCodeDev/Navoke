@@ -29,7 +29,7 @@ Do not use this loop to bypass login, CAPTCHA, bot checks, paid-account checks, 
 
 Workflow Lab owns discovery:
 
-- Inspect live pages using the same profile as the workflow when session state matters.
+- Inspect the workflow’s own tab when session state matters.
 - Probe individual actions: click, fill, attach-file, and waits.
 - Capture body text, interactive elements, screenshots, and selector candidates.
 - Use trace snapshots when a run failed after the browser was closed.
@@ -113,7 +113,7 @@ Record:
 
 5. Learn the page state.
 
-Start in integrated Chromium for new browser plugins. Use a managed profile only for a workflow that specifically requires one.
+Use integrated Chromium for browser plugins. Sign in through Browser and confirm the shared account before running the workflow.
 
 6. Patch narrowly.
 

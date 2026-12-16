@@ -8,6 +8,7 @@ files:
   - dist/main/**/*
   - dist/preload/**/*
   - dist/renderer/**/*
+  - "!dist/renderer/assets/app-icon-*.{ico,png}"
   - dist/cli/**/*
   - package.json
   # Vite already bundles these into the renderer. Keep notices and metadata.
@@ -23,13 +24,6 @@ extraResources:
     to: agent-skills/navoke
     filter:
       - "**/*"
-  - from: .playwright-browsers
-    to: playwright-browsers
-    filter:
-      # A reused build cache can still contain the separate headless shell.
-      - "chromium-*/**/*"
-      - "ffmpeg-*/**/*"
-      - "winldd-*/**/*"
   - from: node_modules/three
     to: packages/three
     filter:

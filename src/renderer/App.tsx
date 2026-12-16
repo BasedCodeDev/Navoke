@@ -77,7 +77,6 @@ import {
   type RunRecord,
   type RuntimeEvent,
   type SystemInfo,
-  type WorkflowLabProfileWorkflowId,
   type WorkflowLabInspectionResult,
   type WorkflowLibraryEntry,
   type WorkflowPresentationItem,
@@ -138,12 +137,6 @@ function getInitialThemeId(): ThemeId {
 
 function getInitialFontId(): FontId {
   return resolveFontId(window.localStorage.getItem(FONT_STORAGE_KEY));
-}
-
-type WorkflowUiCapability = NonNullable<WorkflowSummary["manifest"]["uiCapabilities"]>[number];
-
-function workflowHasCapability(workflow: WorkflowSummary | undefined, capability: WorkflowUiCapability): boolean {
-  return Boolean(workflow?.manifest.uiCapabilities?.includes(capability));
 }
 
 const APP_ICON_SRC = "./assets/app-icon.png";
@@ -233,7 +226,6 @@ export default function App(): JSX.Element {
   }), []);
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [name, setName] = useState("");
-  const [standalone, setStandalone] = useState<WorkflowFormValues>({});
   const [workflowValues, setWorkflowValues] = useState<WorkflowFormValues>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<{ title: string; message: string } | null>(null);
@@ -345,8 +337,7 @@ export default function App(): JSX.Element {
   const workflows = workflowsQuery.data ?? [];
   const plugins = pluginsQuery.data?.plugins ?? [];
   const selectedWorkflow = workflows.find((workflow) => workflow.manifest.id === selectedWorkflowId);
-  const profileWorkflow = workflowHasCapability(selectedWorkflow, "browser.profile");
-  const integratedProfile = profileWorkflow && workflowValues.profileName === "navoke-integrated";
+  const usesIntegratedBrowser = selectedWorkflow?.manifest.uiCapabilities?.includes("browser.integrated");
 
   useEffect(() => {
     if (workflows.length === 0) {
@@ -378,7 +369,7 @@ export default function App(): JSX.Element {
       return createRun({ workflowId: selectedWorkflowId, name, input: workflowInput });
     },
     onSuccess: (run) => {
-      if (!integratedProfile) setSelectedRunId(run.id);
+      if (!usesIntegratedBrowser) setSelectedRunId(run.id);
       setNewRunModalMode(null);
       setResubmitSourceRun(null);
       setLibrarySourceEntry(null);
@@ -532,7 +523,6 @@ export default function App(): JSX.Element {
     const workflow = workflows[0];
     setSelectedWorkflowId(workflow?.manifest.id ?? "");
     setName("");
-    setStandalone({});
     setWorkflowValues(createInitialWorkflowValues(workflow));
     setFormError(null);
     setResubmitSourceRun(null);
@@ -564,7 +554,6 @@ export default function App(): JSX.Element {
   ): void {
     setSelectedWorkflowId(duplicate.workflowId);
     setName(nameOverride);
-    setStandalone({});
     setWorkflowValues(duplicate.values);
     setFormError(null);
     setWorkspaceView("runs");
@@ -699,7 +688,7 @@ export default function App(): JSX.Element {
       : undefined;
   const reusedFileCount = reusedSourceInput ? collectRunInputFilePaths(reusedSourceInput, reusedWorkflow).length : 0;
   const hasReusedInputValidation = newRunModalMode === "resubmit" || newRunModalMode === "library";
-  const confirmResubmit = newRunModalMode === "resubmit" && profileWorkflow &&
+  const confirmResubmit = newRunModalMode === "resubmit" && usesIntegratedBrowser &&
     resubmitSourceRun?.status !== "completed";
   const canStartNewRun =
     (!confirmResubmit || confirmedFreshRun) &&
@@ -743,23 +732,10 @@ export default function App(): JSX.Element {
         <Input className="h-9" value={name} onChange={(event) => setName(event.target.value)} placeholder="Optional" />
       </div>
 
-      {profileWorkflow && (integratedProfile || workflowHasCapability(selectedWorkflow, "browser.integrated")) && (
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={integratedProfile}
-            onChange={event => {
-              const integrated = event.target.checked;
-              if (integrated) setStandalone({ profileName: workflowValues.profileName, headless: workflowValues.headless });
-              setWorkflowValues(current => ({
-                ...current, profileName: integrated ? "navoke-integrated" : standalone.profileName ?? "default",
-                ...(selectedWorkflow?.manifest.inputFields.some(field => field.name === "headless") ?
-                  { headless: integrated ? false : standalone.headless ?? true } : {})
-              }));
-            }} />
-          Use the integrated browser and its saved sign-in (visible tab)
-        </label>
+      {usesIntegratedBrowser && (
+        <p className="text-sm text-muted-foreground">This run uses the integrated browser and its saved sign-in.</p>
       )}
-      {selectedWorkflow?.manifest.inputFields.filter(field =>
-        !integratedProfile || !["profileName", "headless"].includes(field.name)).map((field) => (
+      {selectedWorkflow?.manifest.inputFields.map((field) => (
         <WorkflowInputFieldControl
           key={field.name}
           field={field}
@@ -2821,10 +2797,7 @@ function WorkflowLabPanel({
   onUseCalibrationPreset(workflowId: string, fieldName: string, value: unknown): void;
 }): JSX.Element {
   const queryClient = useQueryClient();
-  const [mode, setMode] = useState<"playwright" | "integrated">("integrated");
   const [targetUrl, setTargetUrl] = useState("");
-  const [profileWorkflowId, setProfileWorkflowId] = useState<WorkflowLabProfileWorkflowId>("workflow-lab");
-  const [profileName, setProfileName] = useState("lab");
   const [selectedSessionId, setSelectedSessionId] = useState<string | null>(null);
   const [inspection, setInspection] = useState<WorkflowLabInspectionResult | null>(null);
   const [selector, setSelector] = useState("");
@@ -2870,11 +2843,6 @@ function WorkflowLabPanel({
   }, [selectedSessionId, sessions]);
 
   useEffect(() => {
-    if (mode !== "playwright") return;
-    if (!profileName.trim()) setProfileName(profileWorkflowId === "workflow-lab" ? "lab" : "default");
-  }, [mode, profileName, profileWorkflowId]);
-
-  useEffect(() => {
     if (!calibrationWorkflow) return;
     setCalibrationWorkflowId((current) => (current && workflowsWithCalibration.some((workflow) => workflow.manifest.id === current) ? current : calibrationWorkflow.manifest.id));
   }, [calibrationWorkflow, workflowsWithCalibration]);
@@ -2892,13 +2860,7 @@ function WorkflowLabPanel({
   }, [calibrationPreset, calibrationWorkflow]);
 
   const createSessionMutation = useMutation({
-    mutationFn: () =>
-      createLabSession({
-        mode,
-        targetUrl: targetUrl.trim(),
-        profileWorkflowId: mode === "playwright" ? profileWorkflowId : undefined,
-        profileName: mode === "playwright" ? profileName : undefined
-      }),
+    mutationFn: () => createLabSession({ mode: "integrated", targetUrl: targetUrl.trim() }),
     onSuccess: (session) => {
       setLabError(null);
       setSelectedSessionId(session.id);
@@ -3052,46 +3014,16 @@ function WorkflowLabPanel({
         </div>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div
-          className={cn(
-            "grid gap-3",
-            mode === "playwright" ? "grid-cols-[150px_1fr_140px_120px_auto]" : "grid-cols-[180px_1fr_auto]"
-          )}
-        >
+        <div className="grid grid-cols-[1fr_auto] gap-3">
           <div className="space-y-2">
-            <Label htmlFor="lab-browser">Browser</Label>
-            <select id="lab-browser"
-              value={mode}
-              onChange={(event) => setMode(event.target.value as "playwright" | "integrated")}
-              className="h-10 w-full rounded-md border border-border bg-background px-3 text-sm"
-            >
-              <option value="integrated">Integrated Chromium</option>
-              <option value="playwright">Playwright</option>
-            </select>
+            <Label htmlFor="lab-target-url">Target URL in the integrated browser</Label>
+            <Input id="lab-target-url" value={targetUrl} onChange={(event) => setTargetUrl(event.target.value)} placeholder="https://example.com" />
           </div>
-          <div className="space-y-2">
-            <Label>Target URL</Label>
-            <Input value={targetUrl} onChange={(event) => setTargetUrl(event.target.value)} placeholder="https://example.com" />
-          </div>
-          {mode === "playwright" ? (
-            <div className="space-y-2">
-              <Label>Profile owner</Label>
-              <Input
-                value={profileWorkflowId}
-                onChange={(event) => setProfileWorkflowId(event.target.value as WorkflowLabProfileWorkflowId)}
-                placeholder="workflow-lab"
-              />
-            </div>
-          ) : null}
-          {mode === "playwright" && <div className="space-y-2">
-            <Label>Profile</Label>
-            <Input value={profileName} onChange={(event) => setProfileName(event.target.value)} />
-          </div>}
           <div className="flex items-end">
             <Button
               type="button"
               onClick={() => createSessionMutation.mutate()}
-              disabled={!hasProject || createSessionMutation.isPending || (mode === "integrated" && !targetUrl.trim())}
+              disabled={!hasProject || createSessionMutation.isPending || !targetUrl.trim()}
             >
               <FlaskConical className="h-4 w-4" />
               Start
@@ -3115,11 +3047,6 @@ function WorkflowLabPanel({
               >
                 <div className="font-medium">{session.title || session.mode}</div>
                 <div className="max-w-56 truncate text-muted-foreground">{session.url || session.targetUrl}</div>
-                {session.mode === "playwright" && session.profileName ? (
-                  <div className="mt-1 text-[11px] text-muted-foreground">
-                    {session.profileWorkflowId ?? "workflow-lab"} / {session.profileName}
-                  </div>
-                ) : null}
               </button>
             ))}
           </div>

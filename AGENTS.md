@@ -4,7 +4,7 @@ This repo is a local Electron app for browser-based automation workflows. New au
 
 ## Architecture
 
-- Electron main owns the local API, storage, workflow runner, integrated Chromium and managed Playwright profiles.
+- Electron main owns the local API, storage, workflow runner, and integrated Chromium.
 - React renderer displays workflow forms, run progress, events, and artifacts.
 - Workflows live in `src/main/workflows`.
 - Shared workflow contracts live in `src/main/runtime/types.ts`.
@@ -85,18 +85,14 @@ export const exampleWorkflow: WorkflowDefinition<
 
 ## Integrated Chromium
 
-Default to integrated Chromium for new browser plugins. Use `sdk.browser.acquireManagedPage` with the integrated backend, run ID and abort signal for permitted automation. Attach to Workflow Lab for inspection. Close owned pages and detach in a finally block. Plugins own all service URLs, selectors, waits and submission checkpoints.
+Use integrated Chromium for all browser plugins. Use `sdk.browser.acquireManagedPage` with the integrated backend, run ID and abort signal for permitted automation. Attach to Workflow Lab for inspection. Close owned pages and detach in a finally block. Plugins own all service URLs, selectors, waits and submission checkpoints.
 
 Use `sdk.browser.openManualTab` for user-driven steps and `sdk.browser.evaluateLocalPage` for isolated local rendering. Use direct file input and expected download events, validate files and register artifacts. See [browser plugin guidance](Docs/chromium-plugins.md).
 
-## Managed Playwright Workflows
+## Browser automation
 
-Use Playwright workflows for sites where a separate automation browser is acceptable.
+Use Playwright Core through the managed tab supplied by the SDK. Navoke uses Electron’s shared browser session. Omit standalone profile and headless inputs. Use the workflow’s own tab for inspection and the integrated browser for manual sign-in.
 
-- Start from `src/main/automation/browserHarness.ts`.
-- Use persistent profiles for login/session reuse.
-- Set `acceptDownloads: true` and capture downloads through Playwright download events.
-- Capture traces with `startTrace()` / `stopTrace()`.
 - Capture screenshots before throwing configuration errors.
 - Prefer locators, visible text, download events, DOM state, and bounded polling over fixed sleeps.
 - Do not bypass human verification, CAPTCHA, bot checks, or site access controls. Pause the workflow and ask the user to complete them.
@@ -119,7 +115,6 @@ The current generic form supports:
 - `masterPromptSuffix`
 - `subjectInstruction`
 - `modelName`
-- `profileName`
 - `pauseForManualLogin`
 - `selectors` JSON
 

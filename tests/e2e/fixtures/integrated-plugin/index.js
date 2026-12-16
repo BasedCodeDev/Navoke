@@ -5,11 +5,20 @@ module.exports.createWorkflows = sdk => {
     manifest: {
       id: "navoke.test.integrated", title: "Integrated browser fixture",
       description: "Exercise a run-owned page.", category: "utility", version: "0.1.0",
-      concurrency: 2, requiresBrowser: true, outputKinds: ["download"], inputFields: []
+      concurrency: 2, requiresBrowser: true, outputKinds: ["download"],
+      uiCapabilities: ["browser.profile", "browser.integrated"],
+      inputFields: [
+        { name: "profileName", label: "Browser profile", type: "text" },
+        { name: "headless", label: "Run headlessly", type: "checkbox" }
+      ]
     },
-    inputSchema: z.object({ file: z.string(), local: z.boolean().optional() }),
+    inputSchema: z.object({
+      file: z.string(), local: z.boolean().optional(),
+      profileName: z.string().default("default"), headless: z.boolean().default(true)
+    }).strict(),
     outputSchema: z.object({ artifactIds: z.array(z.string()), summary: z.string() }),
-    async run({ file, local }, ctx) {
+    async run({ file, local, profileName, headless }, ctx) {
+      if (profileName !== "navoke-integrated" || headless) throw Error("Expected integrated defaults");
       if (local) {
         const options = {
           roots: { files: path.dirname(file) }, html: "<title>Local fixture</title>",
@@ -39,7 +48,7 @@ module.exports.createWorkflows = sdk => {
       }
       const lab = sdk.lab.forProject(ctx.paths.projectDir);
       const tab = await sdk.browser.acquireManagedPage({
-        paths: ctx.paths, workflowId: "test", profileName: "navoke-integrated", exclusiveIntegrated: true, headless: true,
+        paths: ctx.paths, workflowId: "test", profileName, exclusiveIntegrated: true, headless,
         url: "https://fixture.example/studio", signal: ctx.signal, runId: ctx.runId
       });
       lab.attachManagedPage(tab);

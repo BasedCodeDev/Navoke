@@ -1,82 +1,59 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { EventEmitter } from "node:events";
+import type { Page } from "playwright-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { launchPersistentProfile } from "../../src/main/automation/browserHarness";
+import { managedBrowsers } from "../../src/main/automation/managedBrowser";
 import { WorkflowLab } from "../../src/main/lab/workflowLab";
 import { createRuntimePaths } from "../../src/main/runtime/paths";
 
-vi.mock("../../src/main/automation/browserHarness", () => ({
-  launchPersistentProfile: vi.fn()
-}));
-
-let tempDir = "";
+const targetUrl = "https://fixture.example/studio";
+let project: string;
+let lab: WorkflowLab;
 
 beforeEach(() => {
-  tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "workflow-lab-test-"));
-  vi.mocked(launchPersistentProfile).mockReset();
+  project = fs.mkdtempSync(path.join(os.tmpdir(), "workflow-lab-"));
+  lab = new WorkflowLab(createRuntimePaths(project));
+  managedBrowsers.integrated = async ({ workflowId, url }) => {
+    const page = Object.assign(new EventEmitter(), { url: () => url, title: async () => "Studio" }) as unknown as Page;
+    return {
+      id: "lab", page, workflowId, projectDir: project, backend: "integrated", profileName: "navoke-integrated",
+      closed: false, paused: false, headless: false, close: vi.fn(),
+      execute: operation => operation(page), recoverVisible: manual => manual(page)
+    };
+  };
 });
 
-afterEach(() => {
-  if (tempDir) fs.rmSync(tempDir, { recursive: true, force: true });
+afterEach(async () => {
+  await lab.closeAll();
+  managedBrowsers.integrated = undefined;
+  fs.rmSync(project, { recursive: true, force: true });
 });
 
-describe("WorkflowLab", () => {
-  it("uses the default Workflow Lab owner profile for Playwright sessions", async () => {
-    vi.mocked(launchPersistentProfile).mockResolvedValue(createMockContext() as any);
-    const paths = createRuntimePaths(path.join(tempDir, "app-data"));
-    const lab = new WorkflowLab(paths);
-
-    const session = await lab.createSession({ mode: "playwright", targetUrl: "https://example.test/" });
-
-    expect(launchPersistentProfile).toHaveBeenCalledWith(expect.objectContaining({
-      paths,
-      workflowId: "workflow-lab",
-      profileName: "lab"
-    }));
-    expect(session).toMatchObject({
-      mode: "playwright",
-      profileWorkflowId: "workflow-lab",
-      profileName: "lab",
-      targetUrl: "https://example.test/"
-    });
+describe("integrated Workflow Lab", () => {
+  it("opens an integrated session by default and notices when its tab closes", async () => {
+    const session = await lab.createSession({ targetUrl });
+    expect(session).toMatchObject({ mode: "integrated", title: "Studio", profileName: "navoke-integrated" });
+    const { page } = lab.managedPage(session.id);
+    (page as unknown as EventEmitter).emit("close");
+    expect(lab.getSession(session.id).status).toBe("closed");
   });
 
-  it("can share a custom owner profile for Playwright calibration", async () => {
-    vi.mocked(launchPersistentProfile).mockResolvedValue(createMockContext() as any);
-    const paths = createRuntimePaths(path.join(tempDir, "app-data"));
-    const lab = new WorkflowLab(paths);
-
+  it("recognizes the integrated session requested by older inspection plugins", async () => {
     const session = await lab.createSession({
-      mode: "playwright",
-      targetUrl: "https://example.test/",
-      profileWorkflowId: "custom-plugin"
+      mode: "playwright", profileName: "navoke-integrated", profileWorkflowId: "vendor.example", headless: false, targetUrl
     });
-
-    expect(launchPersistentProfile).toHaveBeenCalledWith(expect.objectContaining({
-      paths,
-      workflowId: "custom-plugin",
-      profileName: "default"
-    }));
-    expect(session).toMatchObject({
-      mode: "playwright",
-      profileWorkflowId: "custom-plugin",
-      profileName: "default"
-    });
+    expect(session).toMatchObject({ mode: "integrated", profileWorkflowId: "vendor.example" });
+    expect((await lab.closeSession(session.id)).status).toBe("closed");
   });
 
+  it("rejects standalone mode, named accounts, headless sessions and invalid owners", async () => {
+    await expect(lab.createSession({ mode: "playwright", targetUrl })).rejects.toThrow("integrated mode");
+    await expect(lab.createSession({ profileName: "account", targetUrl })).rejects.toThrow("shared sign-in");
+    await expect(lab.createSession({ headless: true, targetUrl })).rejects.toThrow("shared sign-in");
+    await expect(lab.createSession({ profileWorkflowId: "../other", targetUrl })).rejects.toThrow("workflow ID");
+    await expect(lab.createSession({})).rejects.toThrow("target URL");
+    expect(lab.listSessions()).toEqual([]);
+  });
 });
-
-function createMockContext() {
-  const page = {
-    goto: vi.fn(async () => undefined),
-    url: vi.fn(() => "https://example.test/"),
-    title: vi.fn(async () => "Example"),
-    setDefaultTimeout: vi.fn(), close: vi.fn(async () => undefined)
-  };
-  return {
-    tracing: { start: vi.fn(), startChunk: vi.fn() }, close: vi.fn(async () => undefined),
-    pages: vi.fn(() => [page]),
-    newPage: vi.fn(async () => page)
-  };
-}

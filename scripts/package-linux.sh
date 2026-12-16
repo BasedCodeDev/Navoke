@@ -10,7 +10,7 @@ test ! -e linux-unpacked/resources/plugins
 test -s linux-unpacked/resources/agent-skills/navoke/SKILL.md
 node ../scripts/verify-package.cjs linux-unpacked/navoke
 test ! -e linux-unpacked/resources/extension
-test -x linux-unpacked/resources/playwright-browsers/chromium-*/chrome-linux64/chrome
+test ! -e linux-unpacked/resources/playwright-browsers
 
 payload=$(mktemp ./payload.XXXXXXXX)
 trap 'rm -f "$payload"' EXIT

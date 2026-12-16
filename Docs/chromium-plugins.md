@@ -4,7 +4,7 @@ Upgrade to Navoke 0.3.0 or later before installing these API 2 plugins. The upda
 
 | Plugin | Execution | Session and output |
 | --- | --- | --- |
-| Hunyuan 0.6.0 | Select integrated browser or set `profileName` to `navoke-integrated` | Visible shared-session tab with Playwright attached to that tab. The plugin validates and registers its GLB. Named profiles retain the separate backend. |
+| Hunyuan 0.6.0 | Sign in through Browser, then start the workflow | Visible shared-session tab with Playwright attached to that tab. The plugin validates and registers its GLB. |
 | ChatGPT 0.3.0 | Default manual mode for all four workflows | The user signs in, attaches files, sends text and saves results. Resume opens a picker. Navoke imports each selected image and creates the manifest. |
 | ChatGPT 0.3.0 | Explicit API mode | Sends prompts and images to the separately billed [Images API](https://developers.openai.com/api/docs/guides/image-generation). No browser or ChatGPT subscription credentials are used. |
 | Model Renderer 0.3.0 | Render and geometry analysis | One isolated offscreen page per operation. Three.js loads OBJ or FBX assets from disk, including extracted ZIPs. No login or background server. |
@@ -20,11 +20,13 @@ The [ChatGPT terms](https://openai.com/policies/terms-of-use/) restrict automate
 
 ## Compatibility and packaging
 
-New browser plugins should default to integrated Chromium. Workflow Lab uses the integrated session or an explicitly selected managed Playwright profile. Both use the same inspect, file input, action and wait code.
+Builds from this checkout use integrated Chromium exclusively. Workflow Lab opens an HTTPS target in a shared-session tab. Standalone profiles, headless automation and `sdk.browser.launchPersistentProfile` have been removed. A plugin declaring only `browser.profile` needs an update.
+
+For older plugins declaring both `browser.profile` and `browser.integrated`, Navoke supplies `profileName: "navoke-integrated"` before validation and sets `headless: false` when the field exists. New plugins can omit both. Explicit named profiles are rejected so an operation cannot silently switch to another account. Historical profile folders remain untouched.
 
 The Chrome extension is retired. A plugin declaring the old capability is rejected before its entrypoint runs. Install a compatible plugin via Plugins. Older ChatGPT workflow IDs and manifest filenames remain stable for historical references. Old bundled files, Chrome settings and user-installed extensions are never consulted. This change does not edit personal Chrome profiles.
 
-Keep Playwright for integrated tab transport and standalone profiles. The separate Chromium binary still supports managed Lab sessions, named Hunyuan profiles and other standalone plugins. The transport uses a private Playwright interface pinned to 1.59.1. Repeat packaged tests before changing it. Model Renderer uses Playwright for independent tests and the app supplies Three.js at runtime.
+Navoke ships `playwright-core` for its in-process connection to Electron tabs. The transport uses a private interface pinned to 1.59.1. Repeat packaged tests before changing it. Model Renderer uses Playwright for independent tests and the app supplies Three.js at runtime.
 
 ## Linux verification
 

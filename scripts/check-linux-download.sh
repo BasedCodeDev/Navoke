@@ -30,7 +30,7 @@ test -f "$app/resources/app.asar"
 test ! -e "$app/resources/extension"
 test -s "$app/resources/agent-skills/navoke/SKILL.md"
 test ! -e "$app/resources/plugins"
-test -x "$app"/resources/playwright-browsers/chromium-*/chrome-linux64/chrome
+test ! -e "$app"/resources/playwright-browsers
 grep -Fq "Exec=\"$app/navoke\"" "$shortcut"
 
 touch "$app/old-file"
@@ -65,4 +65,5 @@ if [[ ${1:-} == --smoke ]]; then
   ELECTRON_RUN_AS_NODE=1 "$app/navoke" "$app/resources/app.asar/dist/cli/index.js" --help > "$home/cli.json"
   node -e 'JSON.parse(require("node:fs").readFileSync(process.argv[1], "utf8"))' "$home/cli.json"
   node scripts/smoke-package.cjs "$app/navoke"
+  NAVOKE_TEST_EXECUTABLE="$app/navoke" node node_modules/@playwright/test/cli.js test integrated-browser --workers=1
 fi

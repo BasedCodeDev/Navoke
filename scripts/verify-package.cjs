@@ -5,12 +5,9 @@ const { extractFile, listPackage } = require("@electron/asar");
 
 function verifyPackage(executablePath) {
   const resources = path.join(path.dirname(executablePath), "resources");
-  for (const name of ["extension", "plugins"]) {
+  for (const name of ["extension", "plugins", "playwright-browsers"]) {
     assert.ok(!fs.existsSync(path.join(resources, name)), "Unexpected bundled directory " + name);
   }
-  const browsers = fs.readdirSync(path.join(resources, "playwright-browsers"));
-  assert.equal(browsers.filter(name => name.startsWith("chromium-")).length, 1, "Expected one full Chromium build");
-  assert.ok(!browsers.some(name => name.startsWith("chromium_headless_shell-")), "Redundant headless shell");
   assert.ok(fs.existsSync(path.join(resources, "packages/three/build/three.module.js")), "Missing Three.js plugin resource");
   const archive = path.join(resources, "app.asar");
   const read = name => extractFile(archive, path.normalize(name)).toString("utf8");
@@ -24,16 +21,20 @@ function verifyPackage(executablePath) {
   assert.deepEqual(entries.filter(file => file.startsWith("node_modules/sql.js/dist/")).sort(), [
     "node_modules/sql.js/dist/sql-wasm.js", "node_modules/sql.js/dist/sql-wasm.wasm"
   ]);
+  assert.ok(entries.includes("node_modules/playwright-core/index.js"), "Missing integrated browser transport");
+  assert.ok(!entries.includes("node_modules/playwright"), "Unexpected Playwright test package");
   const retired = /^(?:extension|dist\/main\/extension)(?:\/|$)|extensionBridge|browserExtensionSetup|extensionTabRouting/i;
   for (const file of entries) assert.ok(!retired.test(file), "Retired module " + file);
   const scripts = entries.filter(file => file.startsWith("dist/") && file.endsWith(".js"));
   assert.ok(scripts.length > 0, "Missing compiled application");
   for (const file of scripts) {
-    assert.ok(!/extensionBridge|browser-extension-setup|\/api\/extension|extensionTabSelection|NAVOKE_EXTENSION_PROTOCOL_VERSION|controllerHeartbeat|chrome-extension:\/\//i.test(read(file)),
+    const source = read(file);
+    assert.ok(!/launchPersistentProfile|launchPersistentContext|PLAYWRIGHT_BROWSERS_PATH/.test(source), "Standalone browser launcher in " + file);
+    assert.ok(!/extensionBridge|browser-extension-setup|\/api\/extension|extensionTabSelection|NAVOKE_EXTENSION_PROTOCOL_VERSION|controllerHeartbeat|chrome-extension:\/\//i.test(source),
       "Retired browser integration in " + file);
   }
   const sdk = read("dist/main/workflowSdk/index.js");
-  for (const method of ["acquireManagedPage", "openManualTab", "evaluateLocalPage", "launchPersistentProfile", "forProject"]) {
+  for (const method of ["acquireManagedPage", "openManualTab", "evaluateLocalPage", "forProject"]) {
     assert.ok(sdk.includes(method), "Missing packaged SDK method " + method);
   }
   console.log("Verified", version, entries.length, "archive entries and", scripts.length, "application scripts. No retired browser integration.");

@@ -223,8 +223,7 @@ export interface SystemInfo {
 
 export type AppConfig = NavokeConfig;
 
-export type WorkflowLabSessionMode = "playwright" | "integrated";
-export type WorkflowLabProfileWorkflowId = string;
+export type WorkflowLabSessionMode = "integrated";
 
 export interface LabSelectorCandidate {
   selector: string;
@@ -278,8 +277,6 @@ export interface WorkflowLabSessionSummary {
   id: string;
   mode: WorkflowLabSessionMode;
   targetUrl: string;
-  profileWorkflowId?: WorkflowLabProfileWorkflowId;
-  profileName?: string;
   status: "ready" | "closed";
   title?: string;
   url?: string;
@@ -448,9 +445,7 @@ export async function listLabSessions(): Promise<WorkflowLabSessionSummary[]> {
 
 export async function createLabSession(input: {
   mode: WorkflowLabSessionMode;
-  targetUrl?: string;
-  profileWorkflowId?: WorkflowLabProfileWorkflowId;
-  profileName?: string;
+  targetUrl: string;
 }): Promise<WorkflowLabSessionSummary> {
   return apiFetch("/api/lab/sessions", { method: "POST", body: JSON.stringify(input) });
 }
