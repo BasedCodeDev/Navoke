@@ -37,7 +37,8 @@ export async function launchPersistentProfile(input: {
   const { chromium } = await import("playwright");
   return chromium.launchPersistentContext(profileDir, {
     headless: input.headless ?? false,
-    ...(input.channel ? { channel: input.channel } : {}),
+    // Use full Chromium for headless profiles too. We ship no separate shell.
+    channel: input.channel ?? "chromium",
     acceptDownloads: true,
     viewport: { width: 1440, height: 1000 }
   });

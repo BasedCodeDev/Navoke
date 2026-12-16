@@ -132,7 +132,7 @@ export class ManagedBrowserManager {
         let group = this.profiles.get(key);
         if (group && (group.recovery || group.headless !== options.headless || group.stickyVisible)) return undefined;
         if (!group) {
-          const context = await this.launch({ ...options, channel: "chromium" });
+          const context = await this.launch(options);
           group = { key, options, context, headless: options.headless, stickyVisible: false, interactive: false, leases: new Map(), operations: 0, traceNumber: 0 };
           try {
             await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
@@ -242,7 +242,7 @@ export class ManagedBrowserManager {
       storage: await lease.page.evaluate(() => Object.fromEntries(Object.entries(sessionStorage))).catch(() => ({}))
     })));
     await group.context.close();
-    group.context = await this.launch({ ...group.options, headless, channel: "chromium" });
+    group.context = await this.launch({ ...group.options, headless });
     group.headless = headless;
     await group.context.tracing.start({ screenshots: true, snapshots: true, sources: true });
     await group.context.tracing.startChunk();

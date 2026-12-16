@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { DownloadItem, WebContents } from "electron";
 import type { Browser } from "playwright";
+import { configureBundledPlaywrightBrowsers } from "./browserHarness";
 
 interface Command {
   id: number;
@@ -104,6 +105,8 @@ class TabTransport {
 }
 
 export async function connectTab(page: WebContents, maxBytes = Infinity): Promise<Browser> {
+  // Playwright caches the browser path on first import, even for integrated tabs.
+  configureBundledPlaywrightBrowsers();
   // Private hook isolated here and exercised against the lockfile by Electron E2E.
   const { chromium } = await import("playwright");
   const adapter = chromium as typeof chromium & {

@@ -8,11 +8,22 @@ function verifyPackage(executablePath) {
   for (const name of ["extension", "plugins"]) {
     assert.ok(!fs.existsSync(path.join(resources, name)), "Unexpected bundled directory " + name);
   }
+  const browsers = fs.readdirSync(path.join(resources, "playwright-browsers"));
+  assert.equal(browsers.filter(name => name.startsWith("chromium-")).length, 1, "Expected one full Chromium build");
+  assert.ok(!browsers.some(name => name.startsWith("chromium_headless_shell-")), "Redundant headless shell");
+  assert.ok(fs.existsSync(path.join(resources, "packages/three/build/three.module.js")), "Missing Three.js plugin resource");
   const archive = path.join(resources, "app.asar");
   const read = name => extractFile(archive, path.normalize(name)).toString("utf8");
   const version = JSON.parse(read("package.json")).version;
   assert.equal(version, require("../package.json").version);
   const entries = listPackage(archive).map(file => file.replaceAll("\\", "/").replace(/^\//, ""));
+  assert.ok(entries.includes("dist/cli/index.js"), "Missing packaged CLI");
+  for (const dir of ["@google/model-viewer/dist", "three/build", "lucide-react/dist"]) {
+    assert.ok(!entries.includes("node_modules/" + dir), "Duplicate renderer dependency " + dir);
+  }
+  assert.deepEqual(entries.filter(file => file.startsWith("node_modules/sql.js/dist/")).sort(), [
+    "node_modules/sql.js/dist/sql-wasm.js", "node_modules/sql.js/dist/sql-wasm.wasm"
+  ]);
   const retired = /^(?:extension|dist\/main\/extension)(?:\/|$)|extensionBridge|browserExtensionSetup|extensionTabRouting/i;
   for (const file of entries) assert.ok(!retired.test(file), "Retired module " + file);
   const scripts = entries.filter(file => file.startsWith("dist/") && file.endsWith(".js"));

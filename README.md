@@ -60,7 +60,7 @@ export NAVOKE_USER_DATA_DIR="$PWD/tmp/navoke-profile"
 mise exec node@22.23.5 -- npm start
 ```
 
-For plugins launching separate Playwright browsers, run `npx playwright install chromium` in the checkout.
+For plugins launching separate Playwright browsers, run `npx playwright install chromium --no-shell` in the checkout. Navoke uses full Chromium for both visible and headless profiles.
 
 Choose an empty project folder. To check the running app, open **Agent Setup**, install the CLI launcher and follow any PATH instructions it displays. Open a fresh terminal and run `navoke status`. To check project reopening, close Navoke and repeat the launch command in the original terminal so it uses the same profile.
 
@@ -80,7 +80,7 @@ Download [Navoke 0.4.0 for Linux x64](https://github.com/BasedCodeDev/Navoke/rel
 
 - Use a glibc-based x86_64 desktop with X11 or Wayland. ARM and musl builds are unavailable. Navoke was tested on Omarchy x86_64.
 - The desktop needs the shared libraries used by Electron and Chromium, including GTK 3, NSS, ALSA, GBM and X11 libraries, and permission to create unprivileged user namespaces. If your system restricts user namespaces, ask your administrator about sandbox support.
-- The installer uses Bash, GNU coreutils, awk, tar, gzip and `flock` (util-linux). Allow about 1.2 GiB of free space in your home directory in addition to the download and any previous installation. The install location must allow executable files.
+- The published 0.3.0 installer uses Bash, GNU coreutils, awk, tar, gzip and `flock` (util-linux). Allow about 1.2 GiB of free space in your home directory in addition to the download and any previous installation. The install location must allow executable files.
 - Current builds include integrated Chromium, Playwright Chromium, the CLI and the Navoke agent skill. Node.js and npm are only needed for source builds. A fresh profile has no workflow plugins.
 
 ### Install and launch
@@ -106,6 +106,8 @@ To uninstall, quit Navoke and remove these two items with your file manager:
 If you used Agent Setup, remove its launcher at `~/.local/bin/navoke` and its skill directories at `~/.agents/skills/navoke` or `~/.claude/skills/navoke` only if they still belong to that installation. Removing the app leaves user data intact.
 
 ### Build and verify locally
+
+Installers built from this checkout use `xz` (`xz-utils` on Debian and Ubuntu) for packaging and extraction. Allow about 800 MiB for the installed app in addition to the download and any previous installation. See the [installer size measurements](Docs/installer-size.md).
 
 From a clean checkout on Linux x64 with Node 22 and npm, run the following from a graphical session:
 

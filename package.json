@@ -27,7 +27,7 @@
     "postbuild:main": "node scripts/update-keys.cjs embed",
     "build:cli": "tsc -p tsconfig.cli.json",
     "prepare:browser:win": "npm run prepare:browser",
-    "prepare:browser": "cross-env PLAYWRIGHT_BROWSERS_PATH=.playwright-browsers playwright install chromium",
+    "prepare:browser": "cross-env PLAYWRIGHT_BROWSERS_PATH=.playwright-browsers playwright install chromium --no-shell",
     "package:linux": "npm run build && npm run prepare:browser && electron-builder --linux dir --x64 --publish never && bash scripts/package-linux.sh",
     "draft:site": "npm run build:site",
     "test:site": "npm run build:site && node scripts/check-site.mjs",

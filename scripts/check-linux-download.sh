@@ -31,7 +31,6 @@ test ! -e "$app/resources/extension"
 test -s "$app/resources/agent-skills/navoke/SKILL.md"
 test ! -e "$app/resources/plugins"
 test -x "$app"/resources/playwright-browsers/chromium-*/chrome-linux64/chrome
-test -x "$app"/resources/playwright-browsers/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell
 grep -Fq "Exec=\"$app/navoke\"" "$shortcut"
 
 touch "$app/old-file"
