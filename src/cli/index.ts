@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { DEFAULT_API_URL, discoverRuntime, type RuntimeDiscovery } from "./runtimeDiscovery";
 
-const CLI_VERSION = "0.3.0";
+const CLI_VERSION = "0.4.0";
 const ACTIVE_STATUSES = new Set(["queued", "running", "pausing", "waiting_manual"]);
 const TERMINAL_STATUSES = new Set(["completed", "failed", "cancelled"]);
 

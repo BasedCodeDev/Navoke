@@ -11,6 +11,10 @@ if (!publicKey && mode === "embed" && process.env.NAVOKE_REQUIRE_UPDATE_KEY !== 
 if (!publicKey?.startsWith("-----BEGIN PUBLIC KEY-----")) throw Error("Missing updater public key (SPKI PEM).");
 const key = createPublicKey(publicKey);
 if (key.asymmetricKeyType !== "ed25519") throw Error("Expected an Ed25519 public key.");
+if (process.env.NAVOKE_REQUIRE_UPDATE_KEY === "true" || mode === "sign") {
+  const pinned = createPublicKey(fs.readFileSync(path.join(__dirname, "../Docs/navoke-update-public.pem")));
+  if (!key.equals(pinned)) throw Error("The release key differs from the published Navoke public key.");
+}
 if (mode === "embed") {
   fs.writeFileSync("dist/main/updates/public.pem", key.export({ type: "spki", format: "pem" }));
 } else if (mode === "sign") {

@@ -17,7 +17,9 @@ Projects, preferences, persistent browser profiles and installed plugins remain 
 3. Build a versioned release with the existing installer workflow after approval. The build embeds the public key inside app.asar. A missing key fails release builds. Local and pull request builds may omit it and will refuse in-app downloads. The signing step alone receives the private key. It rehashes each downloaded installer, checks its exact filename and checksum, signs the original checksum bytes and verifies the result with the public key.
 4. Review the draft and its six files before publishing. For each of `Navoke-Setup-VERSION-linux-x64.run` and `Navoke-Setup-VERSION-x64.exe`, include the matching `.sha256` and binary `.sha256.sig`. Use a stable `vMAJOR.MINOR.PATCH` tag matching package.json. The existing manual Linux backfill uploads three Linux assets directly to a selected release and requires separate approval. Website deployment is independent.
 
-For offline verification, run `openssl pkeyutl -verify -pubin -inkey public.pem -rawin -in "$file.sha256" -sigfile "$file.sha256.sig"` with a trusted copy of the public key, then `sha256sum -c "$file.sha256"` from the download directory. Preserve checksum line endings. These signatures cover the versioned filename and installer digest. Release notes come from GitHub and render as plain text. Windows Authenticode and SmartScreen are separate.
+The [Navoke release public key](navoke-update-public.pem) has SHA-256 fingerprint `3e5f98626afb3bd2541ac1ac5ce8db0d856a8f3fe3b25d2ce40a91b1b333a914` over the DER-encoded SPKI. Save a trusted copy as `public.pem`.
+
+For offline verification, set `file` to the installer filename and run `openssl pkeyutl -verify -pubin -inkey public.pem -rawin -in "$file.sha256" -sigfile "$file.sha256.sig"` with a trusted copy of the public key, then `sha256sum -c "$file.sha256"` from the download directory. Preserve checksum line endings. These signatures cover the versioned filename and installer digest. Release notes come from GitHub and render as plain text. Windows Authenticode and SmartScreen are separate.
 
 ## Recovery and validation
 
