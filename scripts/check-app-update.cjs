@@ -53,7 +53,7 @@ async function seed() {
       if (file === "${name}") return new Response(require("fs").createReadStream(${JSON.stringify(installer)}));
       throw Error("Unexpected request " + url);
     };
-    if (process.env.BREAK_TRIAL) require("electron").app.on("will-quit", () => {
+    if (process.env.BREAK_TRIAL && !process.env.NAVOKE_UPDATE_DIR) require("electron").app.on("will-quit", () => {
       const fs = require("fs"), path = require("path");
       const parent = path.dirname(path.dirname(process.execPath));
       const dir = fs.readdirSync(parent).find(file => file.startsWith(".navoke-update-"));
@@ -68,8 +68,8 @@ async function seed() {
   }));
 }
 
-async function until(condition, label) {
-  const deadline = Date.now() + 150000;
+async function until(condition, label, timeout = 150000) {
+  const deadline = Date.now() + timeout;
   while (!await condition()) {
     if (Date.now() >= deadline) throw Error("Timed out waiting for " + label);
     await wait(250);
@@ -168,6 +168,7 @@ async function exercise(fail) {
   await exercise(true);
   await exercise(false);
   const updated = await _electron.launch({ executablePath, env });
+  const finalProcess = updated.process();
   try {
     const page = await updated.firstWindow();
     assert.equal(await updated.evaluate(({ app }) => app.getVersion()), version);
@@ -182,11 +183,21 @@ async function exercise(fail) {
     if (current.phase === "available") await page.evaluate(() => window.navoke.updates.check());
     await page.getByTitle("Check for updates", { exact: true }).click();
     await page.getByRole("region", { name: "Navoke update" }).waitFor();
+    if (process.env.NAVOKE_REQUIRE_UPDATE_KEY === "true") {
+      await until(async () => (await page.evaluate(() => window.navoke.updates.status())).phase === "current",
+        "manual check result", 15000);
+    }
     console.log("Persistent Chromium session and manual update check verified");
   } finally {
-    await updated.close();
+    // The earlier pending-download and restart cases exercise normal quit.
+    // Exit this final inspection window without waiting for Playwright's
+    // debugger close handshake under Xvfb. Require a clean process exit.
+    await updated.evaluate(({ app }) => { setTimeout(() => app.exit(0), 100); });
+    await until(() => finalProcess.exitCode !== null || finalProcess.signalCode !== null, "final window exit", 20000);
+    assert.equal(finalProcess.exitCode, 0);
   }
   fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5 });
+  console.log("Removed the disposable update installation");
 })().catch(error => {
   console.error("Fixture retained at", temp, error);
   process.exitCode = 1;
