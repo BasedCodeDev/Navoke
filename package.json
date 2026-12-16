@@ -1,6 +1,6 @@
 {
   "name": "navoke",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "author": "Based Code",
   "license": "GPL-3.0-only",
@@ -24,6 +24,7 @@
     "build:site": "vite build --config website/vite.config.ts",
     "prebuild:main": "node -e \"require('node:fs').rmSync('dist/main',{recursive:true,force:true})\"",
     "build:main": "tsc -p tsconfig.main.json && tsc -p tsconfig.preload.json",
+    "postbuild:main": "node scripts/update-keys.cjs embed",
     "build:cli": "tsc -p tsconfig.cli.json",
     "prepare:browser:win": "npm run prepare:browser",
     "prepare:browser": "cross-env PLAYWRIGHT_BROWSERS_PATH=.playwright-browsers playwright install chromium",

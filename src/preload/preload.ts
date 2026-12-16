@@ -12,6 +12,18 @@ contextBridge.exposeInMainWorld("navoke", {
     ipcRenderer.on("browser:state", listener);
     return () => { ipcRenderer.removeListener("browser:state", listener); };
   },
+  ready: () => ipcRenderer.invoke("app:ready"),
+  updates: {
+    status: () => ipcRenderer.invoke("updates:status"),
+    check: () => ipcRenderer.invoke("updates:check"),
+    download: () => ipcRenderer.invoke("updates:download"),
+    install: () => ipcRenderer.invoke("updates:install"),
+    subscribe(callback: (state: unknown) => void) {
+      const listener = (_event: Electron.IpcRendererEvent, state: unknown) => callback(state);
+      ipcRenderer.on("updates:state", listener);
+      return () => { ipcRenderer.removeListener("updates:state", listener); };
+    }
+  },
   getConfig: () => ipcRenderer.invoke("app:get-config"),
   getAgentSetupStatus: () => ipcRenderer.invoke("agent-setup:get-status"),
   installAgentSetup: (targets: Array<"codex" | "claude">) => ipcRenderer.invoke("agent-setup:install", { targets }),

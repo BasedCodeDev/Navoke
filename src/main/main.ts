@@ -16,6 +16,8 @@ import { attachManualWaitNotifications } from "./runtime/manualWaitNotifications
 import { createRuntimePaths } from "./runtime/paths";
 import { removeRuntimePointer, writeRuntimePointer } from "./runtime/runtimePointer";
 import type { RunRecord, RuntimePaths, WorkflowRegistry } from "./runtime/types";
+import { AppUpdater } from "./updates/updater";
+import { restartInfo } from "./updates/install";
 import { createWorkflowRegistry } from "./workflows";
 
 interface RuntimeState {
@@ -64,6 +66,21 @@ const gotSingleInstanceLock = app.requestSingleInstanceLock({
   userDataDir: singleInstanceUserDataDir
 });
 
+const restart = restartInfo();
+let openingProject = false;
+let rendererReady = false;
+const updater = new AppUpdater({
+  version: app.getVersion(),
+  packaged: app.isPackaged,
+  dataPaths: () => [app.getPath("userData"), ...(settingsStore?.recentProjectDirs ?? [])],
+  busy: () => {
+    const stats = runtime?.runner.stats();
+    return Boolean(openingProject || closing || stats?.queued || stats?.running || pluginManager?.isChanging);
+  },
+  notify: state => mainWindow?.webContents.send("updates:state", state),
+  quit: () => app.quit()
+});
+
 async function bootstrap(): Promise<void> {
   const appIconPath = resolveAppIconPath();
   if (process.platform === "darwin" && appIconPath && app.dock) {
@@ -87,6 +104,7 @@ async function bootstrap(): Promise<void> {
     try {
       await openProject(lastProjectDir);
     } catch (error) {
+      if (restart?.trial) throw error;
       dialog.showErrorBox("Could not reopen project", error instanceof Error ? error.message : String(error));
     }
   }
@@ -152,6 +170,7 @@ async function openProject(projectDir: string): Promise<AppConfig> {
     eventBus,
     workflows,
     plugins: getPluginManager(),
+    blockChanges: () => updater.restarting || Boolean(restart?.trial && !rendererReady),
     reloadWorkflows,
     paths,
     workflowLab
@@ -223,6 +242,16 @@ function registerIpc(): void {
       return listener(event, ...args);
     });
   };
+  handle("updates:status", () => updater.state);
+  handle("updates:check", () => updater.check());
+  handle("updates:download", () => updater.download());
+  handle("updates:install", () => updater.install());
+  handle("app:ready", () => {
+    if (rendererReady) return;
+    restart?.ready(app.getVersion());
+    rendererReady = true;
+    updater.startup(restart?.trial === false);
+  });
   handle("app:get-config", () => getConfig());
 
   handle("agent-setup:get-status", () => getAgentSetupManager().getStatus());
@@ -266,7 +295,10 @@ function registerIpc(): void {
   handle("project:open", async (_event, targetPath?: string) => {
     const projectDir = targetPath?.trim() || (await chooseProjectDirectory("Open Navoke project folder"));
     if (!projectDir) return { ...getConfig(), projectDialogCancelled: true };
-    return openProject(projectDir);
+    if (openingProject || updater.restarting) throw new Error("Navoke is busy.");
+    openingProject = true;
+    try { return await openProject(projectDir); }
+    finally { openingProject = false; }
   });
 
   handle("project:rename", async (_event, input?: { projectPath?: string; name?: string }) => {
@@ -442,6 +474,7 @@ function focusExistingWindow(): void {
 }
 
 function handleStartupFailure(error: unknown): void {
+  if (restart?.trial) return app.exit(1);
   dialog.showErrorBox("Startup failed", error instanceof Error ? error.stack ?? error.message : String(error));
   app.quit();
 }
@@ -465,6 +498,8 @@ if (!gotSingleInstanceLock) {
 app.on("window-all-closed", () => {
   if (process.platform !== "darwin") app.quit();
 });
+
+app.on("will-quit", () => updater.onQuit());
 
 let closing = false;
 app.on("before-quit", event => {

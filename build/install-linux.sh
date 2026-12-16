@@ -46,6 +46,14 @@ mkdir "$stage/new"
 payload | tar -xz -C "$stage/new"
 test -x "$stage/new/navoke"
 touch "$stage/new/.navoke-install"
+# In-app upgrades keep the live app and desktop entry in place until
+# the detached updater can swap directories after a clean shutdown.
+if [[ ${1:-} == --navoke-stage ]]; then
+  destination="$(dirname -- "$0")/new"
+  test ! -e "$destination"
+  mv -T "$stage/new" "$destination"
+  exit 0
+fi
 launcher=$(mktemp "$desktop/.navoke.XXXXXXXX")
 cat > "$launcher" <<DESKTOP
 [Desktop Entry]

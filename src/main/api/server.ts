@@ -27,6 +27,7 @@ interface ApiServerOptions {
   eventBus: RuntimeEventBus;
   workflows: WorkflowRegistry;
   plugins: PluginManager;
+  blockChanges?(): boolean;
   reloadWorkflows(): Promise<void>;
   paths: RuntimePaths;
   workflowLab: WorkflowLab;
@@ -57,6 +58,13 @@ export class ApiServer {
     // Only authorized responses and preflights reach CORS.
     app.use(cors({ origin: true }));
     app.use(express.json({ limit: "100mb" }));
+    app.use((req, res, next) => {
+      if (req.method !== "GET" && this.options.blockChanges?.()) {
+        res.status(503).json({ error: "Navoke is restarting for an update." });
+        return;
+      }
+      next();
+    });
 
     app.get("/api/health", (_req, res) => {
       res.json({ ok: true });

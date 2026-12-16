@@ -1,3 +1,4 @@
+import { useAppUpdates } from "./components/AppUpdates";
 import { BrowserPanel } from "./components/BrowserPanel";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -248,6 +249,7 @@ export default function App(): JSX.Element {
   const [resubmitError, setResubmitError] = useState<string | null>(null);
 
   const configQuery = useQuery({ queryKey: ["config"], queryFn: getConfig });
+  const appUpdates = useAppUpdates(configQuery.isSuccess);
   const agentSetupQuery = useQuery({
     queryKey: ["agent-setup"],
     queryFn: () => window.navoke.getAgentSetupStatus(),
@@ -879,11 +881,13 @@ export default function App(): JSX.Element {
             >
               <Palette className="h-4 w-4" />
             </Button>
+            {appUpdates.button}
             <AppWindowControls />
           </div>
         </div>
       </header>
 
+      {appUpdates.banner}
       {showAgentSetupBanner ? (
         <AgentSetupBanner
           status={agentSetup!}

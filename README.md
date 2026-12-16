@@ -25,16 +25,20 @@ npm run dev
 
 Project metadata is persisted locally in SQLite under `.navoke`, while each run keeps its own project-root folder and registered artifacts.
 
-### Upgrading to 0.3.0
+### Upgrading to 0.4.0
+
+If you use 0.3.0 or earlier, finish your runs and quit Navoke before installing [0.4.0](Docs/release-0.4.0.md) manually. Use the same per-user installation location. Future versions will appear in the app.
+
+### Migrating from versions before 0.3.0
 
 Finish outstanding runs first. Upgrade and restart Navoke before updating plugins. Hunyuan 0.6.0, ChatGPT 0.3.0 and Model Renderer 0.3.0 require plugin API 2. The Chrome extension has been retired. ChatGPT browser steps now require manual participation. Optional API mode is billed separately. See the [release and migration notes](Docs/release-0.3.0.md).
 
 ### Run on Linux
 
-See the [Linux installer](#linux-installer) for the packaged build. To run v0.3.0 from source, install Git and Node.js 22 with npm, then clone the release.
+See the [Linux installer](#linux-installer) for the packaged build. To run v0.4.0 from source, install Git and Node.js 22 with npm, then clone the release.
 
 ```bash
-git clone --branch v0.3.0 --depth 1 https://github.com/BasedCodeDev/Navoke.git
+git clone --branch v0.4.0 --depth 1 https://github.com/BasedCodeDev/Navoke.git
 cd Navoke
 ```
 
@@ -62,9 +66,15 @@ Choose an empty project folder. To check the running app, open **Agent Setup**, 
 
 For troubleshooting, `npm run start:core` starts Navoke with `--no-workflow-plugins`. This disables plugin installation and loading while preserving installed plugins. For the automated check, run `mise exec node@22.23.5 -- npm run test:e2e:core` from a graphical session. It uses a fresh test profile and checks project reopening, API health and empty plugin and workflow lists.
 
+## Application updates
+
+In updater-enabled Linux and Windows x64 installations, Navoke checks GitHub Releases on startup. Use the toolbar download icon to **Check for updates** manually. Expand **Release notes**, choose **Download update**, then **Install and restart**. Navoke verifies the signature and checksum, waits for workflows to finish and restores the previous app if startup fails. Plugin updates remain under **Plugins**.
+
+See [application updates, signing and recovery](Docs/application-updates.md).
+
 ## Linux installer
 
-Download [Navoke 0.3.0 for Linux x64](https://github.com/BasedCodeDev/Navoke/releases/download/v0.3.0/Navoke-Setup-0.3.0-linux-x64.run) and its [SHA-256 file](https://github.com/BasedCodeDev/Navoke/releases/download/v0.3.0/Navoke-Setup-0.3.0-linux-x64.run.sha256) into the same folder.
+Download [Navoke 0.4.0 for Linux x64](https://github.com/BasedCodeDev/Navoke/releases/download/v0.4.0/Navoke-Setup-0.4.0-linux-x64.run) and its [SHA-256 file](https://github.com/BasedCodeDev/Navoke/releases/download/v0.4.0/Navoke-Setup-0.4.0-linux-x64.run.sha256) into the same folder.
 
 ### Compatibility and prerequisites
 
@@ -75,18 +85,18 @@ Download [Navoke 0.3.0 for Linux x64](https://github.com/BasedCodeDev/Navoke/rel
 
 ### Install and launch
 
-Open a terminal in the download folder and run both commands as your desktop user. Do not use sudo. The checksum verifies the downloaded bytes against the release file. The installer is unsigned.
+Open a terminal in the download folder and run both commands as your desktop user. Do not use sudo. The checksum verifies the downloaded bytes against the release file. The release also includes an [Ed25519 signature for the checksum](Docs/application-updates.md#release-configuration).
 
 ```bash
-sha256sum -c Navoke-Setup-0.3.0-linux-x64.run.sha256 &&
-  bash Navoke-Setup-0.3.0-linux-x64.run
+sha256sum -c Navoke-Setup-0.4.0-linux-x64.run.sha256 &&
+  bash Navoke-Setup-0.4.0-linux-x64.run
 ```
 
 Open **Navoke** from the applications menu or run `~/.local/opt/navoke/navoke`. Open a project, then [install the plugins](#install-workflow-plugins) you need. For current browser workflows, follow the [integrated Chromium migration guide](Docs/chromium-plugins.md). Use **Agent Setup** to install the optional CLI launcher and agent skills. Ensure `~/.local/bin` is on your PATH.
 
 ### Upgrade and uninstall
 
-Finish active runs, quit Navoke, then verify and run the new installer using its versioned filenames. The installer stages the new app before replacing the managed copy and restores the old app if the shortcut update fails. It leaves projects, preferences and installed plugins in place. Update affected plugins under **Plugins** before running them.
+For manual upgrades, finish active runs, quit Navoke, then verify and run the new installer using its versioned filenames. The installer stages the new app before replacing the managed copy and restores the old app if the shortcut update fails. It leaves projects, preferences and installed plugins in place. Update affected plugins under **Plugins** before running them.
 
 To uninstall, quit Navoke and remove these two items with your file manager:
 
@@ -109,7 +119,7 @@ The installer and checksum stay under `release/`. The check uses a temporary hom
 
 ## Windows installer
 
-[Download Navoke v0.3.0 for Windows x64](https://github.com/BasedCodeDev/Navoke/releases/download/v0.3.0/Navoke-Setup-0.3.0-x64.exe) or [view release notes](https://github.com/BasedCodeDev/Navoke/blob/main/Docs/release-0.3.0.md). The installer is unsigned, so Windows SmartScreen may ask you to confirm that you want to run it. The installer includes the Chromium runtime used by Playwright workflows. Install workflow plugins separately.
+[Download Navoke v0.4.0 for Windows x64](https://github.com/BasedCodeDev/Navoke/releases/download/v0.4.0/Navoke-Setup-0.4.0-x64.exe) or [view release notes](https://github.com/BasedCodeDev/Navoke/blob/main/Docs/release-0.4.0.md). The checksum has an Ed25519 signature. The installer lacks Authenticode signing, so Windows SmartScreen may ask you to confirm that you want to run it. The installer includes the Chromium runtime used by Playwright workflows. Install workflow plugins separately.
 
 The Chrome extension has been retired. Upgrade affected plugins under **Plugins** before creating runs. Existing history and artifacts remain accessible. Navoke does not change your Chrome installation.
 
@@ -124,13 +134,13 @@ The installer is written to `release/Navoke-Setup-<version>-x64.exe`.
 
 ## Release process
 
-The **Release desktop installers** workflow builds Windows and Linux once each on a version tag matching `package.json`. A single job verifies both checksums and creates one draft GitHub release. Review the assets and notes before publishing.
+The **Release desktop installers** workflow builds Windows and Linux once each on a version tag matching `package.json`. A single job verifies both installers, signs their checksums and creates one draft GitHub release. Configure the [update signing keys](Docs/application-updates.md#release-configuration) before tagging. Review the assets and notes before publishing.
 
-To add Linux to an existing release that lacks both Linux assets, run the workflow manually on a reviewed revision with the matching app source and package version. Enter the existing tag, for example `v0.3.0`. This **uploads directly to the selected release** after validation. It skips Windows and leaves existing files and notes alone. Use it only after approval. If the reviewed local installer has already been attached, skip this workflow. Update the notes from `Docs/release-0.3.0.md` separately.
+To add Linux to an existing release that lacks all three Linux assets, run the workflow manually on a reviewed revision with the matching app source and package version. Enter the existing tag, for example `v0.3.0`. This **uploads directly to the selected release** after validation. It skips Windows and leaves existing files and notes alone. Use it only after approval. If the reviewed local installer has already been attached, skip this workflow. Update the notes from `Docs/release-0.3.0.md` separately.
 
 ## Website
 
-The public Navoke landing page lives in `website` and builds independently from the desktop installers. The links in `website/index.html` pin a released version. Check both installers and both checksums on GitHub before deploying a version change.
+The public Navoke landing page lives in `website` and builds independently from the desktop installers. The links in `website/index.html` pin a released version. Check both installers, checksums and signatures on GitHub before deploying a version change.
 
 ```text
 npm run dev:site
