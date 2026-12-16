@@ -25,9 +25,11 @@ npm run dev
 
 Project metadata is persisted locally in SQLite under `.navoke`, while each run keeps its own project-root folder and registered artifacts.
 
-### Upgrading to 0.4.0
+### Upgrading to 0.5.0
 
-If you use 0.3.0 or earlier, finish your runs and quit Navoke before installing [0.4.0](Docs/release-0.4.0.md) manually. Use the same per-user installation location. Future versions will appear in the app.
+Finish your runs before updating. In 0.4.0, choose **Check for updates** in the toolbar. For 0.3.0 or earlier, quit Navoke and install [0.5.0](Docs/release-0.5.0.md) manually in the same per-user location.
+
+Browser workflows now use the shared integrated session. If you previously used a standalone profile, sign in through **Browser** and verify the active account before submitting work. See the [migration notes](Docs/chromium-plugins.md).
 
 ### Migrating from versions before 0.3.0
 
@@ -35,10 +37,10 @@ Finish outstanding runs first. Upgrade and restart Navoke before updating plugin
 
 ### Run on Linux
 
-See the [Linux installer](#linux-installer) for the packaged build. To run v0.4.0 from source, install Git and Node.js 22 with npm, then clone the release.
+See the [Linux installer](#linux-installer) for the packaged build. To run v0.5.0 from source, install Git and Node.js 22 with npm, then clone the release.
 
 ```bash
-git clone --branch v0.4.0 --depth 1 https://github.com/BasedCodeDev/Navoke.git
+git clone --branch v0.5.0 --depth 1 https://github.com/BasedCodeDev/Navoke.git
 cd Navoke
 ```
 
@@ -74,13 +76,13 @@ See [application updates, signing and recovery](Docs/application-updates.md).
 
 ## Linux installer
 
-Download [Navoke 0.4.0 for Linux x64](https://github.com/BasedCodeDev/Navoke/releases/download/v0.4.0/Navoke-Setup-0.4.0-linux-x64.run) and its [SHA-256 file](https://github.com/BasedCodeDev/Navoke/releases/download/v0.4.0/Navoke-Setup-0.4.0-linux-x64.run.sha256) into the same folder.
+Download [Navoke 0.5.0 for Linux x64](https://github.com/BasedCodeDev/Navoke/releases/download/v0.5.0/Navoke-Setup-0.5.0-linux-x64.run) and its [SHA-256 file](https://github.com/BasedCodeDev/Navoke/releases/download/v0.5.0/Navoke-Setup-0.5.0-linux-x64.run.sha256) into the same folder.
 
 ### Compatibility and prerequisites
 
 - Use a glibc-based x86_64 desktop with X11 or Wayland. ARM and musl builds are unavailable. Navoke was tested on Omarchy x86_64.
 - The desktop needs the shared libraries used by Electron and Chromium, including GTK 3, NSS, ALSA, GBM and X11 libraries, and permission to create unprivileged user namespaces. If your system restricts user namespaces, ask your administrator about sandbox support.
-- The published 0.3.0 installer uses Bash, GNU coreutils, awk, tar, gzip and `flock` (util-linux). Allow about 1.2 GiB of free space in your home directory in addition to the download and any previous installation. The install location must allow executable files.
+- The installer uses Bash, GNU coreutils, awk, tar, `xz` (`xz-utils` on Debian and Ubuntu) and `flock` (util-linux). Allow about 400 MiB of free space in your home directory in addition to the download and any previous installation. The install location must allow executable files.
 - Navoke includes integrated Chromium, the CLI and the Navoke agent skill. Node.js and npm are only needed for source builds. A fresh profile has no workflow plugins.
 
 ### Install and launch
@@ -88,8 +90,8 @@ Download [Navoke 0.4.0 for Linux x64](https://github.com/BasedCodeDev/Navoke/rel
 Open a terminal in the download folder and run both commands as your desktop user. Do not use sudo. The checksum verifies the downloaded bytes against the release file. The release also includes an [Ed25519 signature for the checksum](Docs/application-updates.md#release-configuration).
 
 ```bash
-sha256sum -c Navoke-Setup-0.4.0-linux-x64.run.sha256 &&
-  bash Navoke-Setup-0.4.0-linux-x64.run
+sha256sum -c Navoke-Setup-0.5.0-linux-x64.run.sha256 &&
+  bash Navoke-Setup-0.5.0-linux-x64.run
 ```
 
 Open **Navoke** from the applications menu or run `~/.local/opt/navoke/navoke`. Open a project, then [install the plugins](#install-workflow-plugins) you need. For current browser workflows, follow the [integrated Chromium migration guide](Docs/chromium-plugins.md). Use **Agent Setup** to install the optional CLI launcher and agent skills. Ensure `~/.local/bin` is on your PATH.
@@ -107,7 +109,7 @@ If you used Agent Setup, remove its launcher at `~/.local/bin/navoke` and its sk
 
 ### Build and verify locally
 
-Installers built from this checkout use `xz` (`xz-utils` on Debian and Ubuntu) for packaging and extraction. Allow about 400 MiB for the installed app in addition to the download and any previous installation. See the [installer size measurements](Docs/installer-size.md).
+Packaging requires `xz`. See the [installer size measurements](Docs/installer-size.md).
 
 From a clean checkout on Linux x64 with Node 22 and npm, run the following from a graphical session:
 
@@ -121,7 +123,7 @@ The installer and checksum stay under `release/`. The check uses a temporary hom
 
 ## Windows installer
 
-[Download Navoke v0.4.0 for Windows x64](https://github.com/BasedCodeDev/Navoke/releases/download/v0.4.0/Navoke-Setup-0.4.0-x64.exe) or [view release notes](https://github.com/BasedCodeDev/Navoke/blob/main/Docs/release-0.4.0.md). The checksum has an Ed25519 signature. The installer lacks Authenticode signing, so Windows SmartScreen may ask you to confirm that you want to run it. Builds from this checkout use only Electron’s integrated Chromium. Install workflow plugins separately.
+[Download Navoke v0.5.0 for Windows x64](https://github.com/BasedCodeDev/Navoke/releases/download/v0.5.0/Navoke-Setup-0.5.0-x64.exe) or [view release notes](https://github.com/BasedCodeDev/Navoke/blob/main/Docs/release-0.5.0.md). The checksum has an Ed25519 signature. The installer lacks Authenticode signing, so Windows SmartScreen may ask you to confirm that you want to run it. Install workflow plugins separately.
 
 The Chrome extension has been retired. Upgrade affected plugins under **Plugins** before creating runs. Existing history and artifacts remain accessible. Navoke does not change your Chrome installation.
 
