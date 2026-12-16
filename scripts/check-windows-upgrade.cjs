@@ -3,6 +3,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { setTimeout: wait } = require("node:timers/promises");
 const { _electron } = require("playwright");
+const { electronTestEnv } = require("../tests/helpers/electronEnv.cjs");
 
 // Run once on each side of an in-place NSIS upgrade in a disposable CI profile.
 async function main() {
@@ -14,7 +15,7 @@ async function main() {
   if (seed) fs.mkdirSync(project, { recursive: true });
   const app = await _electron.launch({
     executablePath,
-    env: { ...process.env, NAVOKE_USER_DATA_DIR: path.join(root, "profile") }
+    env: electronTestEnv(path.join(root, "profile"))
   });
   try {
     const version = await app.evaluate(({ app }) => app.getVersion());

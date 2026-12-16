@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { _electron as electron, type ElectronApplication } from "playwright";
+import { electronTestEnv } from "../helpers/electronEnv.cjs";
 import { archive } from "../helpers/githubArchive";
 
 const repoRoot = path.resolve(__dirname, "../..");
@@ -36,7 +37,7 @@ test("GitHub review pins the approved plugin and supports updates and rollback",
   const app = await electron.launch({
     args: [path.join(repoRoot, "dist/main/main.js")],
     cwd: repoRoot,
-    env: { ...process.env, NAVOKE_USER_DATA_DIR: testInfo.outputPath("profile") }
+    env: electronTestEnv(testInfo.outputPath("profile"))
   });
   try {
     const page = await app.firstWindow();
