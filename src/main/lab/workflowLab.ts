@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import type { Page } from "playwright";
-import { managedBrowsers, type ManagedPage } from "../automation/managedBrowser";
+import type { Page } from "playwright-core";
+import { INTEGRATED_PROFILE, PROFILE_ERROR, managedBrowsers, type ManagedPage } from "../automation/managedBrowser";
 import type { RuntimePaths } from "../runtime/types";
 import { ensureDir } from "../runtime/paths";
 import { writeJson } from "../utils/files";
@@ -23,8 +23,7 @@ import {
   type LabWaitPageState
 } from "./waitConditions";
 
-export type WorkflowLabSessionMode = "playwright" | "integrated";
-export type WorkflowLabProfileWorkflowId = string;
+export type WorkflowLabSessionMode = "integrated";
 
 export type WorkflowLabAction =
   | { kind: "hover"; selector: string }
@@ -35,7 +34,7 @@ export type WorkflowLabAction =
 
 export interface WorkflowLabSessionCreateInput {
   signal?: AbortSignal;
-  mode: WorkflowLabSessionMode;
+  mode?: WorkflowLabSessionMode | "playwright";
   targetUrl?: string;
   profileWorkflowId?: string;
   profileName?: string;
@@ -61,7 +60,7 @@ export interface WorkflowLabSessionSummary {
   id: string;
   mode: WorkflowLabSessionMode;
   targetUrl: string;
-  profileWorkflowId?: WorkflowLabProfileWorkflowId;
+  profileWorkflowId?: string;
   profileName?: string;
   status: "ready" | "closed";
   title?: string;
@@ -98,7 +97,7 @@ interface WorkflowLabSessionState {
   id: string;
   mode: WorkflowLabSessionMode;
   targetUrl: string;
-  profileWorkflowId?: WorkflowLabProfileWorkflowId;
+  profileWorkflowId?: string;
   profileName?: string;
   managed: ManagedPage;
   status: "ready" | "closed";
@@ -128,13 +127,12 @@ export class WorkflowLab {
     if (managed.projectDir !== path.resolve(this.paths.projectDir)) throw new Error("Browser page belongs to another project.");
     const now = new Date().toISOString();
     const session: WorkflowLabSessionState = {
-      id: managed.id, mode: managed.backend ?? "playwright", targetUrl: managed.page.url(), profileWorkflowId: managed.workflowId,
+      id: managed.id, mode: managed.backend, targetUrl: managed.page.url(), profileWorkflowId: managed.workflowId,
       profileName: managed.profileName, url: managed.page.url(), managed, status: "ready", createdAt: now, updatedAt: now,
       artifacts: [], actionLog: []
     };
     ensureDir(this.getSessionDir(session.id));
-    // Standalone profile recovery replaces its Page while retaining the lease.
-    if (managed.backend === "integrated") managed.page.once("close", () => { session.status = "closed"; });
+    managed.page.once("close", () => { session.status = "closed"; });
     this.sessions.set(session.id, session);
     this.addLog(session, "session.created", "Attached managed browser page", { runId: managed.runId, headless: managed.headless });
     return this.toSummary(session);
@@ -163,18 +161,16 @@ export class WorkflowLab {
   }
 
   async createSession(input: WorkflowLabSessionCreateInput): Promise<WorkflowLabSessionSummary> {
-    if (input.mode !== "playwright" && input.mode !== "integrated") {
-      throw new Error("Choose integrated Chromium or a managed Playwright profile.");
+    // Older inspection plugins use the old Lab mode with an explicit integrated profile.
+    const legacyIntegrated = input.mode === "playwright" && input.profileName === INTEGRATED_PROFILE;
+    if ((input.mode !== undefined && input.mode !== "integrated" && !legacyIntegrated) ||
+        (input.profileName !== undefined && input.profileName !== INTEGRATED_PROFILE) || input.headless) {
+      throw new Error("Use integrated mode in Workflow Lab. " + PROFILE_ERROR);
     }
-    const workflowId = resolveWorkflowLabProfileWorkflowId(input.profileWorkflowId);
-    // Older Lab callers selected the shared session via the reserved profile.
-    const integrated = input.mode === "integrated" || input.profileName?.trim() === "navoke-integrated";
-    const url = input.targetUrl?.trim() || "about:blank";
+    const url = input.targetUrl?.trim();
+    if (!url) throw new Error("Enter an HTTPS target URL for the integrated browser.");
     const managed = await managedBrowsers.acquire({
-      paths: this.paths, workflowId, url, signal: input.signal,
-      backend: integrated ? "integrated" : "playwright",
-      profileName: integrated ? "navoke-integrated" : input.profileName?.trim() || defaultLabProfileName(workflowId),
-      headless: integrated ? false : input.headless ?? false
+      paths: this.paths, workflowId: input.profileWorkflowId ?? "workflow-lab", url, signal: input.signal
     });
     try {
       const title = await managed.page.title();
@@ -419,17 +415,6 @@ function describeAction(action: WorkflowLabAction): string {
   if (action.kind === "fill") return `Filled ${action.selector}`;
   if (action.kind === "submit") return `Submitted ${action.selector}`;
   return `Attached ${action.filePaths.length} file(s) to ${action.selector}`;
-}
-
-function resolveWorkflowLabProfileWorkflowId(value: string | undefined): WorkflowLabProfileWorkflowId {
-  if (!value) return "workflow-lab";
-  const normalized = value.trim();
-  if (/^[\w.-]+$/.test(normalized)) return normalized;
-  throw new Error("Workflow Lab profile owner can contain only letters, numbers, dot, underscore, and dash.");
-}
-
-function defaultLabProfileName(profileWorkflowId: WorkflowLabProfileWorkflowId | undefined): string {
-  return profileWorkflowId && profileWorkflowId !== "workflow-lab" ? "default" : "lab";
 }
 
 function assertLabAction(action: WorkflowLabAction): void {

@@ -8,18 +8,20 @@ files:
   - dist/main/**/*
   - dist/preload/**/*
   - dist/renderer/**/*
+  - "!dist/renderer/assets/app-icon-*.{ico,png}"
   - dist/cli/**/*
   - package.json
+  # Vite already bundles these into the renderer. Keep notices and metadata.
+  - "!node_modules/{@google/model-viewer,lucide-react,three,@fontsource/jetbrains-mono}/!(LICENSE*|license*|package.json)"
+  - "!node_modules/{@tanstack/*,lit,lit-html,lit-element,@lit/*,tailwind-merge}/!(LICENSE*|license*|package.json)"
+  # The main process uses only the Node WASM build of sql.js.
+  - "!node_modules/sql.js/dist/!(sql-wasm.js|sql-wasm.wasm)"
 
 asar: true
 
 extraResources:
   - from: .agents/skills/navoke
     to: agent-skills/navoke
-    filter:
-      - "**/*"
-  - from: .playwright-browsers
-    to: playwright-browsers
     filter:
       - "**/*"
   - from: node_modules/three

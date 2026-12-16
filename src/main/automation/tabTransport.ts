@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { DownloadItem, WebContents } from "electron";
-import type { Browser } from "playwright";
+import type { Browser } from "playwright-core";
 
 interface Command {
   id: number;
@@ -105,7 +105,7 @@ class TabTransport {
 
 export async function connectTab(page: WebContents, maxBytes = Infinity): Promise<Browser> {
   // Private hook isolated here and exercised against the lockfile by Electron E2E.
-  const { chromium } = await import("playwright");
+  const { chromium } = await import("playwright-core");
   const adapter = chromium as typeof chromium & {
     _connectOverCDPTransport?(transport: TabTransport): Promise<Browser>;
   };

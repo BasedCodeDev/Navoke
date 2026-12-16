@@ -41,9 +41,6 @@ jobs:
     if: github.event_name != 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 45
-    env:
-      PLAYWRIGHT_BROWSERS_PATH: .playwright-browsers
-
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -70,9 +67,6 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
-      - name: Install Playwright browsers
-        run: npm run prepare:browser:win
-
       - name: Test
         run: npm test
 
@@ -96,16 +90,6 @@ jobs:
           }
 
           $executable = Join-Path $installDir 'Navoke.exe'
-          $requiredPaths = @(
-            $executable,
-            (Join-Path $installDir 'resources\playwright-browsers')
-          )
-          foreach ($requiredPath in $requiredPaths) {
-            if (-not (Test-Path -LiteralPath $requiredPath)) {
-              throw "Packaged resource not found: $requiredPath"
-            }
-          }
-
           if (Test-Path (Join-Path $installDir 'resources\extension')) {
             throw "Retired browser resources found in package."
           }
@@ -209,6 +193,7 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
+      # Electron uses the Chromium desktop libraries. No browser download is needed.
       - run: npx playwright install-deps chromium
       - run: npm run package:linux
       - name: Verify checksum, rollback, upgrade and installed app

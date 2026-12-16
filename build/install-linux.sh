@@ -5,6 +5,10 @@ if [[ $(uname -s) != Linux || $(uname -m) != x86_64 || $EUID == 0 ]]; then
   echo "Run this installer as your regular desktop user on x64 Linux." >&2
   exit 1
 fi
+if ! command -v xz >/dev/null; then
+  echo "Install xz (xz-utils on Debian and Ubuntu) and run this installer again." >&2
+  exit 1
+fi
 
 app="$HOME/.local/opt/navoke"
 desktop="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
@@ -43,7 +47,7 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 mkdir "$stage/new"
-payload | tar -xz -C "$stage/new"
+payload | tar -xJ -C "$stage/new"
 test -x "$stage/new/navoke"
 touch "$stage/new/.navoke-install"
 # In-app upgrades keep the live app and desktop entry in place until

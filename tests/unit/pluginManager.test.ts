@@ -43,6 +43,17 @@ describe("PluginManager", () => {
     expect(manager.listWorkflowRegistrations()).toHaveLength(0);
   });
 
+  it("explains why a standalone-only profile workflow cannot run", async () => {
+    const manager = new PluginManager(tempDir("navoke-standalone-"));
+    const source = createPluginSource("vendor.example", "0.1.0", "vendor.example.workflow");
+    const entry = path.join(source, "dist", "index.js");
+    fs.writeFileSync(entry, fs.readFileSync(entry, "utf8").replace("inputFields: []", 'inputFields: [], uiCapabilities: ["browser.profile"]'));
+    fs.cpSync(source, path.join(manager.rootDir, "vendor.example", "0.1.0"), { recursive: true });
+    await manager.reload();
+    expect(manager.listPlugins()[0].error).toContain("standalone browser profiles");
+    expect(manager.listWorkflowRegistrations()).toHaveLength(0);
+  });
+
   it("validates plugin manifests", () => {
     expect(
       pluginManifestSchema.safeParse({

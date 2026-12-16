@@ -30,6 +30,7 @@ describe("runtime paths", () => {
     expect(paths.dbPath).toBe(path.join(path.resolve(projectDir), ".navoke", "workflow.sqlite"));
     expect(paths.libraryDir).toBe(path.join(path.resolve(projectDir), ".navoke", "library"));
     expect(paths.browserProfilesDir).toBe(path.join(path.resolve(projectDir), ".navoke", "browser-profiles"));
+    expect(fs.existsSync(paths.browserProfilesDir)).toBe(false);
     expect(paths.workflowLabDir).toBe(path.join(path.resolve(projectDir), ".navoke", "workflow-lab"));
 
     const store = await SqliteStore.open(paths.dbPath);

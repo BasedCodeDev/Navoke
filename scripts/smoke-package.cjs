@@ -23,9 +23,7 @@ async function main() {
   );
 
   const output = [];
-  // A development browser cache can hide missing binaries in the package.
   const env = { ...process.env, NAVOKE_USER_DATA_DIR: userDataDir };
-  delete env.PLAYWRIGHT_BROWSERS_PATH;
   const child = spawn(executablePath, ["--disable-gpu"], {
     env,
     stdio: ["ignore", "pipe", "pipe"],
@@ -74,22 +72,8 @@ async function main() {
       throw new Error(`Packaged plugin workflow failed: ${JSON.stringify(completed)}`);
     }
 
-    // Exercise navigation and script execution without external network access.
-    const targetUrl = "data:text/html," + encodeURIComponent("<script>document.title = 'Navoke ready'</script>");
-    for (const headless of [true, false]) {
-      const session = await fetchJson(`${apiBaseUrl}/api/lab/sessions`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ mode: "playwright", targetUrl, headless, profileName: `release-smoke-${headless}` })
-      });
-      if (!session.id || session.mode !== "playwright" || session.title !== "Navoke ready") {
-        throw new Error(`Unexpected Workflow Lab session: ${JSON.stringify(session)}`);
-      }
-      await fetchJson(`${apiBaseUrl}/api/lab/sessions/${session.id}`, { method: "DELETE" });
-    }
-
     process.stdout.write(
-      `${JSON.stringify({ executablePath, plugin: plugin.pluginId, workflows: workflowIds.length, pluginRun: "ok", playwright: "ok" })}\n`
+      `${JSON.stringify({ executablePath, plugin: plugin.pluginId, workflows: workflowIds.length, pluginRun: "ok" })}\n`
     );
   } finally {
     terminateProcessTree(child);

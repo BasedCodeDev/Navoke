@@ -4,7 +4,7 @@
 
 Turn tasks in apps without a usable API into reusable workflows. Run them in Navoke or let agents call them through its local API or CLI.
 
-[navoke.basedcode.dev](https://navoke.basedcode.dev) · [GitHub](https://github.com/BasedCodeDev/Navoke)
+[navoke.basedcode.dev](https://navoke.basedcode.dev) · [GitHub](https://github.com/BasedCodeDev/Navoke) · [Install on Linux](#linux-installer) · [Install on Windows](#windows-installer)
 
 Navoke is a local Electron app for running workflows. Plugins can automate browser tasks or process local files, such as rendering 3D models.
 
@@ -13,8 +13,8 @@ Navoke is a local Electron app for running workflows. Plugins can automate brows
 - SQLite-compatible local metadata store via `sql.js`.
 - SQLite-backed local workflow runner.
 - Integrated Chromium for shared sign-in, manual workflow tabs and isolated local rendering. See [plugin migration and validation](Docs/chromium-plugins.md).
-- Playwright browser harness with persistent profiles, traces, screenshots, uploads, downloads, and manual-resume checkpoints.
-- Code-first plugins with shared-session tabs, guided manual steps and managed Playwright support.
+- Integrated Chromium tabs with persistent sign-in, screenshots, uploads, downloads and manual-resume checkpoints.
+- Code-first plugins with guided manual steps and isolated local rendering.
 
 ## Run
 
@@ -25,9 +25,11 @@ npm run dev
 
 Project metadata is persisted locally in SQLite under `.navoke`, while each run keeps its own project-root folder and registered artifacts.
 
-### Upgrading to 0.4.0
+### Upgrading to 0.5.0
 
-If you use 0.3.0 or earlier, finish your runs and quit Navoke before installing [0.4.0](Docs/release-0.4.0.md) manually. Use the same per-user installation location. Future versions will appear in the app.
+Finish your runs before updating. In 0.4.0, choose **Check for updates** in the toolbar. For 0.3.0 or earlier, quit Navoke and install [0.5.0](Docs/release-0.5.0.md) manually in the same per-user location.
+
+Browser workflows now use the shared integrated session. If you previously used a standalone profile, sign in through **Browser** and verify the active account before submitting work. See the [migration notes](Docs/chromium-plugins.md).
 
 ### Migrating from versions before 0.3.0
 
@@ -35,10 +37,10 @@ Finish outstanding runs first. Upgrade and restart Navoke before updating plugin
 
 ### Run on Linux
 
-See the [Linux installer](#linux-installer) for the packaged build. To run v0.4.0 from source, install Git and Node.js 22 with npm, then clone the release.
+See the [Linux installer](#linux-installer) for the packaged build. To run v0.5.0 from source, install Git and Node.js 22 with npm, then clone the release.
 
 ```bash
-git clone --branch v0.4.0 --depth 1 https://github.com/BasedCodeDev/Navoke.git
+git clone --branch v0.5.0 --depth 1 https://github.com/BasedCodeDev/Navoke.git
 cd Navoke
 ```
 
@@ -60,7 +62,7 @@ export NAVOKE_USER_DATA_DIR="$PWD/tmp/navoke-profile"
 mise exec node@22.23.5 -- npm start
 ```
 
-For plugins launching separate Playwright browsers, run `npx playwright install chromium` in the checkout.
+This checkout uses Electron’s integrated Chromium for all browser workflows. No separate browser installation is required.
 
 Choose an empty project folder. To check the running app, open **Agent Setup**, install the CLI launcher and follow any PATH instructions it displays. Open a fresh terminal and run `navoke status`. To check project reopening, close Navoke and repeat the launch command in the original terminal so it uses the same profile.
 
@@ -74,25 +76,28 @@ See [application updates, signing and recovery](Docs/application-updates.md).
 
 ## Linux installer
 
-Download [Navoke 0.4.0 for Linux x64](https://github.com/BasedCodeDev/Navoke/releases/download/v0.4.0/Navoke-Setup-0.4.0-linux-x64.run) and its [SHA-256 file](https://github.com/BasedCodeDev/Navoke/releases/download/v0.4.0/Navoke-Setup-0.4.0-linux-x64.run.sha256) into the same folder.
+### Install and launch
+
+1. Download the [Navoke 0.5.0 Linux x64 installer](https://github.com/BasedCodeDev/Navoke/releases/download/v0.5.0/Navoke-Setup-0.5.0-linux-x64.run) and its [SHA-256 file](https://github.com/BasedCodeDev/Navoke/releases/download/v0.5.0/Navoke-Setup-0.5.0-linux-x64.run.sha256) into the same folder.
+2. Open that folder in your file manager and choose **Open in Terminal**. If you saved both files in Downloads, you can also open a terminal and run `cd ~/Downloads`.
+3. Paste the whole command below and press Enter. Run it as your regular user **without sudo**. The installer runs only if the checksum passes.
+
+   ```bash
+   sha256sum -c Navoke-Setup-0.5.0-linux-x64.run.sha256 && bash Navoke-Setup-0.5.0-linux-x64.run
+   ```
+
+4. When the installer finishes, open **Navoke** from the applications menu or run `~/.local/opt/navoke/navoke`.
+
+Open a project, then [install the plugins](#install-workflow-plugins) you need. For current browser workflows, follow the [integrated Chromium migration guide](Docs/chromium-plugins.md). Use **Agent Setup** to install the optional CLI launcher and agent skills. Ensure `~/.local/bin` is on your PATH.
 
 ### Compatibility and prerequisites
 
 - Use a glibc-based x86_64 desktop with X11 or Wayland. ARM and musl builds are unavailable. Navoke was tested on Omarchy x86_64.
 - The desktop needs the shared libraries used by Electron and Chromium, including GTK 3, NSS, ALSA, GBM and X11 libraries, and permission to create unprivileged user namespaces. If your system restricts user namespaces, ask your administrator about sandbox support.
-- The installer uses Bash, GNU coreutils, awk, tar, gzip and `flock` (util-linux). Allow about 1.2 GiB of free space in your home directory in addition to the download and any previous installation. The install location must allow executable files.
-- Current builds include integrated Chromium, Playwright Chromium, the CLI and the Navoke agent skill. Node.js and npm are only needed for source builds. A fresh profile has no workflow plugins.
+- The installer uses Bash, GNU coreutils, awk, tar, `xz` (`xz-utils` on Debian and Ubuntu) and `flock` (util-linux). Allow about 400 MiB of free space in your home directory in addition to the download and any previous installation. The install location must allow executable files.
+- Navoke includes integrated Chromium, the CLI and the Navoke agent skill. Node.js and npm are only needed for source builds. A fresh profile has no workflow plugins.
 
-### Install and launch
-
-Open a terminal in the download folder and run both commands as your desktop user. Do not use sudo. The checksum verifies the downloaded bytes against the release file. The release also includes an [Ed25519 signature for the checksum](Docs/application-updates.md#release-configuration).
-
-```bash
-sha256sum -c Navoke-Setup-0.4.0-linux-x64.run.sha256 &&
-  bash Navoke-Setup-0.4.0-linux-x64.run
-```
-
-Open **Navoke** from the applications menu or run `~/.local/opt/navoke/navoke`. Open a project, then [install the plugins](#install-workflow-plugins) you need. For current browser workflows, follow the [integrated Chromium migration guide](Docs/chromium-plugins.md). Use **Agent Setup** to install the optional CLI launcher and agent skills. Ensure `~/.local/bin` is on your PATH.
+The release also includes an [Ed25519 signature for the checksum](Docs/application-updates.md#release-configuration).
 
 ### Upgrade and uninstall
 
@@ -107,6 +112,8 @@ If you used Agent Setup, remove its launcher at `~/.local/bin/navoke` and its sk
 
 ### Build and verify locally
 
+Packaging requires `xz`. See the [installer size measurements](Docs/installer-size.md).
+
 From a clean checkout on Linux x64 with Node 22 and npm, run the following from a graphical session:
 
 ```bash
@@ -119,7 +126,7 @@ The installer and checksum stay under `release/`. The check uses a temporary hom
 
 ## Windows installer
 
-[Download Navoke v0.4.0 for Windows x64](https://github.com/BasedCodeDev/Navoke/releases/download/v0.4.0/Navoke-Setup-0.4.0-x64.exe) or [view release notes](https://github.com/BasedCodeDev/Navoke/blob/main/Docs/release-0.4.0.md). The checksum has an Ed25519 signature. The installer lacks Authenticode signing, so Windows SmartScreen may ask you to confirm that you want to run it. The installer includes the Chromium runtime used by Playwright workflows. Install workflow plugins separately.
+[Download Navoke v0.5.0 for Windows x64](https://github.com/BasedCodeDev/Navoke/releases/download/v0.5.0/Navoke-Setup-0.5.0-x64.exe) or [view release notes](https://github.com/BasedCodeDev/Navoke/blob/main/Docs/release-0.5.0.md). The checksum has an Ed25519 signature. The installer lacks Authenticode signing, so Windows SmartScreen may ask you to confirm that you want to run it. Install workflow plugins separately.
 
 The Chrome extension has been retired. Upgrade affected plugins under **Plugins** before creating runs. Existing history and artifacts remain accessible. Navoke does not change your Chrome installation.
 
@@ -150,7 +157,7 @@ npm run preview:site
 
 For a working local draft before Linux assets are public, run `npm run preview:linux` with the matching installer and checksum in `release/`. Open [the review site](http://127.0.0.1:4175/#download). This command verifies the installer and serves both Linux files locally, keeping Windows links on GitHub. The separate Pages build still uses versioned GitHub URLs for both platforms.
 
-To check both download sections and plugin navigation in Chromium at desktop and phone sizes, run `npm run test:site` with Playwright Chromium installed. If you used `npm run prepare:browser`, set `PLAYWRIGHT_BROWSERS_PATH=.playwright-browsers` for this check. The check validates the links locally without fetching release files.
+To check both download sections and plugin navigation in Chromium at desktop and phone sizes, run `npx playwright install chromium --no-shell` once, then `npm run test:site`. This browser is only for website development. The check validates the links locally without fetching release files.
 
 GitHub Actions deploys the production build to GitHub Pages from `main`. To publish at `navoke.basedcode.dev`:
 
@@ -284,7 +291,6 @@ For workflow input, create a JSON file that matches the selected workflow's sche
 {
   "images": ["/path/to/input.png"],
   "prompt": "Generate the requested output.",
-  "profileName": "default",
   "pauseForManualLogin": true
 }
 ```
@@ -295,7 +301,6 @@ For workflow input, create a JSON file that matches the selected workflow's sche
 {
   "images": ["C:\\path\\to\\input.png"],
   "prompt": "Generate the requested output.",
-  "profileName": "default",
   "pauseForManualLogin": true
 }
 ```
@@ -418,10 +423,12 @@ See `AGENTS.md` for the authoring contract and [browser plugin guidance](Docs/ch
 
 ## Integrated browser
 
-Open a project, choose **Browser**, enter a trusted HTTPS address and sign in on the site. Use **+** for another tab. Switch to Runs and back to return to the same page. For compatible browser-profile workflows, select **Use the integrated browser** to run in a dedicated visible tab with the same sign-in. Other profiles retain their original backends. See the [Hunyuan integration notes](Docs/integrated-browser-hunyuan.md).
+Open a project, choose **Browser**, enter a trusted HTTPS address and sign in on the site. Use **+** for another tab. Switch to Runs and back to return to the same page. Browser workflows and Workflow Lab use dedicated tabs with the same sign-in. See the [Hunyuan integration notes](Docs/integrated-browser-hunyuan.md).
 
 Workflow tabs are view-only during automation. Choose **Pause and interact** and wait for the manual prompt before making changes. Choose **Resume workflow** when ready. Resubmission creates a fresh run and may repeat work already accepted by a service.
 
-All preview tabs and projects share one local Electron session, separate from the desktop UI, regular Chrome and Playwright profiles. Revisit a site after restarting Navoke to reuse persistent site data. Open tabs and session-only cookies may be lost on exit. Close Workflow Lab sessions and finish active browser runs first. **Clear session** closes all preview tabs and clears their local site data. It does not delete downloaded files or revoke remote account access.
+When upgrading from a version with standalone profiles, finish active runs first. Older profile folders stay on disk. Navoke does not import their cookies. Sign in again in **Browser** and check the active account before submitting work. Remove `profileName` and `headless` from CLI and API inputs. Update plugins that require a standalone browser.
+
+All preview tabs and projects share one local Electron session, separate from the desktop UI and regular Chrome. Revisit a site after restarting Navoke to reuse persistent site data. Open tabs and session-only cookies may be lost on exit. Close Workflow Lab sessions and finish active browser runs first. **Clear session** closes all preview tabs and clears their local site data. It does not delete downloaded files or revoke remote account access.
 
 The preview supports standard HTTPS ports, file pickers and prompted downloads. Pop-ups, device permissions and direct IP addresses are blocked. Some identity providers disallow embedded sign-in. Use the provider's supported browser or API if sign-in fails. The offline integration test covers simulated site state and file transfers, not live provider compatibility.

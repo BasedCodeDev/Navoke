@@ -8,14 +8,13 @@ cd release
 test -x linux-unpacked/navoke
 test ! -e linux-unpacked/resources/plugins
 test -s linux-unpacked/resources/agent-skills/navoke/SKILL.md
-node -e 'require("@electron/asar").extractFile("linux-unpacked/resources/app.asar", "dist/cli/index.js")'
+node ../scripts/verify-package.cjs linux-unpacked/navoke
 test ! -e linux-unpacked/resources/extension
-test -x linux-unpacked/resources/playwright-browsers/chromium-*/chrome-linux64/chrome
-test -x linux-unpacked/resources/playwright-browsers/chromium_headless_shell-*/chrome-headless-shell-linux64/chrome-headless-shell
+test ! -e linux-unpacked/resources/playwright-browsers
 
 payload=$(mktemp ./payload.XXXXXXXX)
 trap 'rm -f "$payload"' EXIT
-tar -C linux-unpacked --owner=0 --group=0 --numeric-owner --exclude=resources/playwright-browsers/.links -cf - . | gzip -1 > "$payload"
+tar -C linux-unpacked --owner=0 --group=0 --numeric-owner -cf - . | xz -T4 -6 > "$payload"
 digest=$(sha256sum "$payload" | cut -d' ' -f1)
 sed "s/@SHA256@/$digest/" ../build/install-linux.sh > "$name.tmp"
 cat "$payload" >> "$name.tmp"

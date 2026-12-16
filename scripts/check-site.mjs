@@ -9,7 +9,7 @@ const server = await preview({
 const url = server.resolvedUrls.local[0];
 let browser;
 try {
-  browser = await chromium.launch();
+  browser = await chromium.launch({ channel: "chromium" });
   for (const width of [1440, 375]) {
     const page = await browser.newPage({
       viewport: { width, height: 900 },

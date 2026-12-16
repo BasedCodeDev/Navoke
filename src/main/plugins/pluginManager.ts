@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { INTEGRATED_PROFILE, PROFILE_ERROR } from "../automation/managedBrowser";
 import { randomUUID } from "node:crypto";
 import {
   discardDirectory, readRevisions, revisionDir, saveRevisions, snapshotDigest,
@@ -369,7 +371,7 @@ export class PluginManager {
       return {
         record: { ...baseRecord, status: "loaded", error: null },
         workflows: workflows.map((definition) => ({
-          definition,
+          definition: useIntegratedBrowser(definition),
           plugin: {
             id: manifest.id,
             name: manifest.name,
@@ -388,6 +390,37 @@ export class PluginManager {
       };
     }
   }
+}
+
+// Older dual-mode plugins default to a separate profile in their
+// schema. Supply the shared session before validation for UI, CLI and API runs.
+function useIntegratedBrowser(definition: WorkflowDefinition): WorkflowDefinition {
+  const { manifest } = definition;
+  if (!manifest.uiCapabilities?.includes("browser.profile")) return definition;
+  if (!manifest.uiCapabilities.includes("browser.integrated")) {
+    throw new Error("This plugin requires standalone browser profiles. Install a version supporting integrated Chromium.");
+  }
+
+  const hasHeadless = manifest.inputFields.some(field => field.name === "headless");
+  const inputSchema = z.preprocess((input, ctx) => {
+    if (!input || typeof input !== "object" || Array.isArray(input)) return input;
+    const values = input as Record<string, unknown>;
+    if ((values.profileName !== undefined && values.profileName !== INTEGRATED_PROFILE) ||
+        (hasHeadless && values.headless !== undefined && values.headless !== false)) {
+      ctx.addIssue({ code: "custom", message: PROFILE_ERROR });
+      return z.NEVER;
+    }
+    return { ...values, profileName: INTEGRATED_PROFILE, ...(hasHeadless ? { headless: false } : {}) };
+  }, definition.inputSchema);
+  return {
+    ...definition,
+    inputSchema,
+    manifest: {
+      ...manifest,
+      uiCapabilities: manifest.uiCapabilities.filter(capability => capability !== "browser.profile"),
+      inputFields: manifest.inputFields.filter(field => !["profileName", "headless"].includes(field.name))
+    }
+  };
 }
 
 function readPluginManifest(manifestPath: string): PluginManifest {

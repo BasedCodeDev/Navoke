@@ -30,7 +30,7 @@ export function createRuntimePaths(projectDir: string): RuntimePaths {
   const logsDir = path.join(internalDir, "logs");
   const dbPath = path.join(internalDir, "workflow.sqlite");
 
-  for (const dir of [resolvedProjectDir, dataDir, artifactDir, libraryDir, browserProfilesDir, workflowLabDir, logsDir]) {
+  for (const dir of [resolvedProjectDir, dataDir, artifactDir, libraryDir, workflowLabDir, logsDir]) {
     ensureDir(dir);
   }
 

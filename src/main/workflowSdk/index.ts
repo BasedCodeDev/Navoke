@@ -1,6 +1,5 @@
 import { evaluateLocalPage } from "../automation/localPage";
 import {
-  launchPersistentProfile,
   saveScreenshot,
   startTrace,
   stopTrace,
@@ -69,7 +68,6 @@ export interface WorkflowSdk {
     supportsIntegratedTabs: true;
     acquireManagedPage: typeof managedBrowsers.acquire;
     getManagedPage: typeof managedBrowsers.get;
-    launchPersistentProfile: typeof launchPersistentProfile;
     saveScreenshot: typeof saveScreenshot;
     startTrace: typeof startTrace;
     stopTrace: typeof stopTrace;
@@ -105,7 +103,6 @@ export function createWorkflowSdk(): WorkflowSdk {
       getRunOutputArtifactDir
     },
     browser: {
-      launchPersistentProfile,
       openManualTab: input => managedBrowsers.openManualTab(input),
       evaluateLocalPage,
       supportsIntegratedTabs: true,

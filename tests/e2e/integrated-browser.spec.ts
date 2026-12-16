@@ -158,6 +158,16 @@ test("SDK run owns one visible tab and saves its download without a separate bro
     expect((await request.get(apiBaseUrl + "/api/extension/status")).status()).toBe(404);
     expect((await request.post(apiBaseUrl + "/api/extension/heartbeat", { data: {} })).status()).toBe(404);
     await post("plugins/install", { path: path.resolve("tests/e2e/fixtures/integrated-plugin") });
+    const [workflow] = await (await request.get(apiBaseUrl + "/api/workflows")).json();
+    expect(workflow.manifest.uiCapabilities).toEqual(["browser.integrated"]);
+    expect(workflow.manifest.inputFields).toEqual([]);
+    for (const legacy of [{ profileName: "other-account" }, { headless: true }]) {
+      const rejected = await request.post(apiBaseUrl + "/api/runs", {
+        data: { workflowId: "navoke.test.integrated", input: { file, ...legacy } }
+      });
+      expect(rejected.ok()).toBe(false);
+      expect(await rejected.text()).toContain("shared sign-in");
+    }
     const local = await post("runs", { workflowId: "navoke.test.integrated", input: { file, local: true } });
     await expect.poll(async () => {
       const { run } = await (await request.get(apiBaseUrl + "/api/runs/" + local.id)).json();
@@ -222,8 +232,12 @@ test("SDK run owns one visible tab and saves its download without a separate bro
     await expect(address).toHaveValue("https://fixture.example/");
 
     await click("Workflow Lab");
-    await expect(page.getByLabel("Browser", { exact: true })).toHaveValue("integrated");
-    const lab = await post("lab/sessions", { mode: "integrated", targetUrl: "https://fixture.example/studio" });
+    await expect(page.getByLabel("Browser", { exact: true })).toHaveCount(0);
+    await page.getByLabel("Target URL in the integrated browser").fill("https://fixture.example/studio");
+    const created = page.waitForResponse(response =>
+      response.url() === apiBaseUrl + "/api/lab/sessions" && response.request().method() === "POST");
+    await click("Start");
+    const lab = await (await created).json();
     expect(lab.mode).toBe("integrated");
     const route = "lab/sessions/" + lab.id;
     await post(route + "/actions", { action: { kind: "hover", selector: "button" } });

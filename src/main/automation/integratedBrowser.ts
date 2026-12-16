@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { managedBrowsers, type ManagedPage, type ManagedPageOptions } from "./managedBrowser";
+import { INTEGRATED_PROFILE, managedBrowsers, type ManagedPage, type ManagedPageOptions } from "./managedBrowser";
 import { connectTab } from "./tabTransport";
 import { dialog, session, WebContentsView, type BrowserWindow, type Session } from "electron";
 import type { BrowserCommand, BrowserState } from "../../shared/browser";
@@ -264,7 +264,7 @@ export function installIntegratedBrowser(window: BrowserWindow, onRunLost: (id: 
       await page.goto(options.url, { waitUntil: "domcontentloaded", timeout: 45_000 });
       options.signal?.throwIfAborted();
       const handle: ManagedPage = {
-        backend: "integrated", id: randomUUID(), page, profileName: options.profileName, workflowId: options.workflowId,
+        backend: "integrated", id: randomUUID(), page, profileName: INTEGRATED_PROFILE, workflowId: options.workflowId,
         runId: options.runId, projectDir: path.resolve(options.paths.projectDir), headless: false,
         get closed() { return owner.closed || page.isClosed(); },
         get paused() { return tab.runStatus === "waiting_manual"; },
