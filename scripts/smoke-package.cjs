@@ -3,6 +3,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { spawn, spawnSync } = require("node:child_process");
 const verifyPackage = require("./verify-package.cjs");
+const { electronTestEnv } = require("../tests/helpers/electronEnv.cjs");
 
 async function main() {
   const executablePath = path.resolve(process.argv[2] || "");
@@ -23,7 +24,7 @@ async function main() {
   );
 
   const output = [];
-  const env = { ...process.env, NAVOKE_USER_DATA_DIR: userDataDir };
+  const env = electronTestEnv(userDataDir);
   const child = spawn(executablePath, ["--disable-gpu"], {
     env,
     stdio: ["ignore", "pipe", "pipe"],

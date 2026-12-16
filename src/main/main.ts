@@ -55,6 +55,7 @@ const APP_ICON_ICO_RELATIVE_PATH = path.join("assets", "app-icon.ico");
 const WINDOWS_APP_USER_MODEL_ID = "dev.basedcode.navoke";
 const TEST_USER_DATA_DIR_ENV = "NAVOKE_USER_DATA_DIR";
 const LEGACY_TEST_USER_DATA_DIR_ENV = "BASED_BLINK_USER_DATA_DIR";
+const hiddenTestWindow = process.env.NAVOKE_TEST_WINDOW === "hidden";
 
 app.setName("Navoke");
 if (process.platform === "win32") {
@@ -105,7 +106,7 @@ async function bootstrap(): Promise<void> {
       await openProject(lastProjectDir);
     } catch (error) {
       if (restart?.trial) throw error;
-      dialog.showErrorBox("Could not reopen project", error instanceof Error ? error.message : String(error));
+      reportStartupError("Could not reopen project", error instanceof Error ? error.message : String(error));
     }
   }
 
@@ -392,6 +393,7 @@ function createWindow(): BrowserWindow {
   const appIconPath = resolveAppIconPath();
   const window = new BrowserWindow({
     title: "Navoke",
+    show: !hiddenTestWindow,
     width: 1440,
     height: 960,
     minWidth: 1120,
@@ -401,6 +403,9 @@ function createWindow(): BrowserWindow {
     backgroundColor: "#f8fafc",
     ...(appIconPath ? { icon: appIconPath } : {}),
     webPreferences: {
+      // Playwright still needs animation frames and timers while the window is hidden.
+      offscreen: hiddenTestWindow,
+      backgroundThrottling: !hiddenTestWindow,
       preload: path.join(__dirname, "../preload/preload.js"),
       contextIsolation: true,
       nodeIntegration: false,
@@ -428,7 +433,7 @@ function createWindow(): BrowserWindow {
   const devServerUrl = process.env.VITE_DEV_SERVER_URL;
   if (devServerUrl) {
     void window.loadURL(devServerUrl);
-    if (process.env.OPEN_DEVTOOLS === "1") {
+    if (!hiddenTestWindow && process.env.OPEN_DEVTOOLS === "1") {
       window.webContents.openDevTools({ mode: "detach" });
     }
   } else {
@@ -443,7 +448,7 @@ function createWindow(): BrowserWindow {
 }
 
 function showManualWaitNotification(run: RunRecord): void {
-  if (!Notification.isSupported()) return;
+  if (hiddenTestWindow || !Notification.isSupported()) return;
   const runLabel = run.runNumber === null ? run.name : `Run #${run.runNumber}: ${run.name}`;
   const notification = new Notification({
     title: "Navoke needs manual action",
@@ -468,14 +473,20 @@ function focusExistingWindow(): void {
   }
 
   const window = createWindow();
+  if (hiddenTestWindow) return;
   if (window.isMinimized()) window.restore();
   if (!window.isVisible()) window.show();
   window.focus();
 }
 
+function reportStartupError(title: string, message: string): void {
+  if (hiddenTestWindow) console.error(title, message);
+  else dialog.showErrorBox(title, message);
+}
+
 function handleStartupFailure(error: unknown): void {
   if (restart?.trial) return app.exit(1);
-  dialog.showErrorBox("Startup failed", error instanceof Error ? error.stack ?? error.message : String(error));
+  reportStartupError("Startup failed", error instanceof Error ? error.stack ?? error.message : String(error));
   app.quit();
 }
 

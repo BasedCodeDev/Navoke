@@ -8,6 +8,7 @@ const path = require("node:path");
 const { setTimeout: wait } = require("node:timers/promises");
 const asar = require("@electron/asar");
 const { _electron } = require("playwright");
+const { electronTestEnv } = require("../tests/helpers/electronEnv.cjs");
 
 const windows = process.platform === "win32";
 const version = require("../package.json").version;
@@ -19,7 +20,7 @@ const profile = path.join(temp, "profile");
 const root = windows ? path.join(temp, "Navoke") : path.join(temp, ".local/opt/navoke");
 const executablePath = path.join(root, windows ? "Navoke.exe" : "navoke");
 const archive = path.join(root, "resources/app.asar");
-const env = { ...process.env, NAVOKE_USER_DATA_DIR: profile };
+const env = electronTestEnv(profile);
 if (!windows) Object.assign(env, { HOME: temp, XDG_DATA_HOME: path.join(temp, ".local/share") });
 
 async function seed() {

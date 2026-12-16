@@ -4,6 +4,7 @@ import path from "node:path";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { expect, test, type Page } from "@playwright/test";
 import { _electron as electron, type ElectronApplication } from "playwright";
+import { electronTestEnv } from "../helpers/electronEnv.cjs";
 
 const repoRoot = path.resolve(__dirname, "../..");
 const cliPath = path.join(repoRoot, "dist", "cli", "index.js");
@@ -33,6 +34,17 @@ interface NavokeProcess {
   waitForEvent(type: string, timeoutMs?: number): Promise<NavokeEvent>;
 }
 
+async function expectTestWindow(app: ElectronApplication): Promise<void> {
+  const windows = await app.evaluate(({ BrowserWindow }) =>
+    BrowserWindow.getAllWindows().map(window => ({ visible: window.isVisible(), focused: window.isFocused() }))
+  );
+  if (process.env.NAVOKE_TEST_WINDOW === "visible") {
+    expect(windows).toMatchObject([{ visible: true }]);
+  } else {
+    expect(windows).toEqual([{ visible: false, focused: false }]);
+  }
+}
+
 test("plugin-free core reopens its project with an empty registry", async ({ request }, testInfo) => {
   const projectDir = testInfo.outputPath("project");
   const userDataDir = testInfo.outputPath("profile");
@@ -42,11 +54,12 @@ test("plugin-free core reopens its project with an empty registry", async ({ req
     const app = await electron.launch({
       args: [electronMainPath, "--no-workflow-plugins"],
       cwd: repoRoot,
-      env: { ...stringEnv(process.env), NAVOKE_USER_DATA_DIR: userDataDir }
+      env: electronTestEnv(userDataDir)
     });
     try {
       const page = await app.firstWindow();
       await page.waitForLoadState("domcontentloaded");
+      await expectTestWindow(app);
       let config = await getConfig(page);
       if (launch === "first") {
         await expect(page.getByRole("heading", { name: "Navoke", level: 1 })).toBeVisible();
@@ -87,10 +100,7 @@ test.describe("CLI-origin runs", () => {
       app = await electron.launch({
         args: [electronMainPath],
         cwd: repoRoot,
-        env: {
-          ...stringEnv(process.env),
-          NAVOKE_USER_DATA_DIR: userDataDir
-        }
+        env: electronTestEnv(userDataDir)
       });
       const page = await app.firstWindow();
       await page.waitForLoadState("domcontentloaded");
@@ -102,16 +112,14 @@ test.describe("CLI-origin runs", () => {
 
       secondLaunch = spawn(resolveElectronExecutablePath(), [electronMainPath], {
         cwd: repoRoot,
-        env: {
-          ...stringEnv(process.env),
-          NAVOKE_USER_DATA_DIR: userDataDir
-        }
+        env: electronTestEnv(userDataDir)
       });
       const secondExit = await waitForProcessClose(secondLaunch, 15_000);
       expect(secondExit).toEqual({ code: 0, signal: null });
 
-      const windowCount = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length);
-      expect(windowCount).toBe(1);
+      await expectTestWindow(app);
+      await app.evaluate(({ app }) => { app.emit("activate"); });
+      await expectTestWindow(app);
       const configAfterSecondLaunch = await getConfig(page);
       expect(configAfterSecondLaunch.apiBaseUrl).toBe(config.apiBaseUrl);
       expect(configAfterSecondLaunch.projectDir).toBe(projectDir);
@@ -139,10 +147,7 @@ test.describe("CLI-origin runs", () => {
       app = await electron.launch({
         args: [electronMainPath],
         cwd: repoRoot,
-        env: {
-          ...stringEnv(process.env),
-          NAVOKE_USER_DATA_DIR: userDataDir
-        }
+        env: electronTestEnv(userDataDir)
       });
       const page = await app.firstWindow();
       await page.waitForLoadState("domcontentloaded");
@@ -385,8 +390,4 @@ function drainLines(buffer: string, onLine: (line: string) => void): string {
     next = next.slice(newlineIndex + 1);
     if (line) onLine(line);
   }
-}
-
-function stringEnv(env: NodeJS.ProcessEnv): Record<string, string> {
-  return Object.fromEntries(Object.entries(env).filter((entry): entry is [string, string] => typeof entry[1] === "string"));
 }

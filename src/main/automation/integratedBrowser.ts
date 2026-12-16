@@ -114,6 +114,8 @@ export function installIntegratedBrowser(window: BrowserWindow, onRunLost: (id: 
 
   function create(): Tab {
     const view = new WebContentsView({ webPreferences: {
+      // A hidden offscreen host also needs its guest frames for Lab screenshots.
+      offscreen: host.isOffscreen(),
       session: browserSession(), nodeIntegration: false, contextIsolation: true,
       sandbox: true, webSecurity: true, disableDialogs: true, navigateOnDragDrop: false
     } });

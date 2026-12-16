@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { _electron as electron, type ElectronApplication } from "playwright";
+import { electronTestEnv } from "../helpers/electronEnv.cjs";
 
 const launchOptions = process.env.NAVOKE_TEST_EXECUTABLE
   ? { executablePath: path.resolve(process.env.NAVOKE_TEST_EXECUTABLE), args: [] as string[] }
@@ -17,7 +18,7 @@ test("integrated browser isolates guests, transfers files and reuses only unclea
   async function launch() {
     app = await electron.launch({
       ...launchOptions, args: [...launchOptions.args, "--no-workflow-plugins"],
-      env: { ...process.env, NAVOKE_USER_DATA_DIR: info.outputPath("profile") }
+      env: electronTestEnv(info.outputPath("profile"))
     });
     const page = await app.firstWindow();
     await page.evaluate(async dir => {
@@ -107,10 +108,16 @@ test("SDK run owns one visible tab and saves its download without a separate bro
   fs.writeFileSync(file, "workflow transfer");
   const app = await electron.launch({
     ...launchOptions,
-    env: { ...process.env, NAVOKE_USER_DATA_DIR: info.outputPath("profile") }
+    env: electronTestEnv(info.outputPath("profile"))
   });
   try {
     const page = await app.firstWindow();
+    const notifications = await app.evaluateHandle(({ Notification }) => {
+      const calls = { count: 0 };
+      Notification.isSupported = () => true;
+      Notification.prototype.show = () => { calls.count++; };
+      return calls;
+    });
     const { apiBaseUrl } = await page.evaluate(async dir => {
       await window.navoke.dismissFirstRunAgentSetup();
       return window.navoke.openProject(dir);
@@ -182,6 +189,9 @@ test("SDK run owns one visible tab and saves its download without a separate bro
       return run.error || run.status;
     };
     await expect.poll(status, { timeout: 10000 }).toBe("waiting_manual");
+    const visible = process.env.NAVOKE_TEST_WINDOW === "visible";
+    expect(await notifications.evaluate(calls => calls.count)).toBe(visible ? 1 : 0);
+    expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].isVisible())).toBe(visible);
     await expect(address).toHaveValue("https://fixture.example/studio");
     await expect(address).toBeDisabled();
     const competing = await post("runs", { workflowId: "navoke.test.integrated", input: { file } });
