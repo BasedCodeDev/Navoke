@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing release missing both Linux assets (for example v0.3.0)
+        description: Existing release missing all Linux assets (for example v0.3.0)
         type: string
         required: true
 
@@ -27,6 +27,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  NAVOKE_UPDATE_PUBLIC_KEY: ${{ vars.NAVOKE_UPDATE_PUBLIC_KEY }}
+  NAVOKE_REQUIRE_UPDATE_KEY: ${{ github.event_name != 'pull_request' }}
   RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 jobs:
@@ -114,6 +116,9 @@ jobs:
           "installer=$($installer[0].FullName)" >> $env:GITHUB_OUTPUT
           "checksum=$checksumPath" >> $env:GITHUB_OUTPUT
 
+      - name: Test signed in-app upgrade and failed startup rollback
+        run: node scripts/check-app-update.cjs
+
       - name: Upload workflow artifact
         uses: actions/upload-artifact@v7
         with:
@@ -194,7 +199,7 @@ jobs:
             # Use the updated packaging scripts with the original application.
             git diff --exit-code "refs/tags/$RELEASE_TAG" HEAD -- src public extension .agents/skills package-lock.json index.html ':(top,glob)*.config.*' ':(top,glob)tsconfig*.json'
             gh release view "$RELEASE_TAG" --json assets > "$RUNNER_TEMP/assets.json"
-            jq -e '[.assets[].name | select(endswith("-linux-x64.run") or endswith("-linux-x64.run.sha256"))] | length == 0' "$RUNNER_TEMP/assets.json"
+            jq -e '[.assets[].name | select(endswith("-linux-x64.run") or endswith("-linux-x64.run.sha256") or endswith("-linux-x64.run.sha256.sig"))] | length == 0' "$RUNNER_TEMP/assets.json"
           fi
 
       - run: npm ci
@@ -204,6 +209,8 @@ jobs:
       - run: npm run package:linux
       - name: Verify checksum, rollback, upgrade and installed app
         run: xvfb-run -a bash scripts/check-linux-download.sh --smoke
+      - name: Test signed in-app upgrade and failed startup rollback
+        run: xvfb-run -a node scripts/check-app-update.cjs
       - uses: actions/upload-artifact@v7
         with:
           name: navoke-linux-${{ github.sha }}
@@ -231,6 +238,10 @@ jobs:
           pattern: navoke-*-${{ github.sha }}
           merge-multiple: true
           path: assets
+      - name: Verify installer hashes and sign checksums
+        env:
+          NAVOKE_UPDATE_PRIVATE_KEY: ${{ secrets.NAVOKE_UPDATE_PRIVATE_KEY }}
+        run: node scripts/update-keys.cjs sign assets
       - name: Create one draft or add Linux files to the selected release
         working-directory: assets
         env:
@@ -238,13 +249,13 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           base="Navoke-Setup-${RELEASE_TAG#v}"
-          files=("$base-linux-x64.run" "$base-linux-x64.run.sha256")
+          files=("$base-linux-x64.run" "$base-linux-x64.run.sha256" "$base-linux-x64.run.sha256.sig")
           sha256sum -c "$base-linux-x64.run.sha256"
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
             gh release upload "$RELEASE_TAG" "${files[@]}"
           else
             sha256sum -c "$base-x64.exe.sha256"
-            files+=("$base-x64.exe" "$base-x64.exe.sha256")
+            files+=("$base-x64.exe" "$base-x64.exe.sha256" "$base-x64.exe.sha256.sig")
             if draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft); then
               if [[ "$draft" != true ]]; then
                 echo "Refusing to replace assets on published release $RELEASE_TAG." >&2

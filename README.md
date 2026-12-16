@@ -62,6 +62,12 @@ Choose an empty project folder. To check the running app, open **Agent Setup**, 
 
 For troubleshooting, `npm run start:core` starts Navoke with `--no-workflow-plugins`. This disables plugin installation and loading while preserving installed plugins. For the automated check, run `mise exec node@22.23.5 -- npm run test:e2e:core` from a graphical session. It uses a fresh test profile and checks project reopening, API health and empty plugin and workflow lists.
 
+## Application updates
+
+In updater-enabled Linux and Windows x64 installations, Navoke checks GitHub Releases on startup. Use the toolbar download icon to **Check for updates** manually. Expand **Release notes**, choose **Download update**, then **Install and restart**. Navoke verifies the signature and checksum, waits for workflows to finish and restores the previous app if startup fails. Plugin updates remain under **Plugins**.
+
+The existing 0.3.0 installers require a manual upgrade to the first updater-enabled version. See [application updates, signing and recovery](Docs/application-updates.md).
+
 ## Linux installer
 
 Download [Navoke 0.3.0 for Linux x64](https://github.com/BasedCodeDev/Navoke/releases/download/v0.3.0/Navoke-Setup-0.3.0-linux-x64.run) and its [SHA-256 file](https://github.com/BasedCodeDev/Navoke/releases/download/v0.3.0/Navoke-Setup-0.3.0-linux-x64.run.sha256) into the same folder.
@@ -124,9 +130,9 @@ The installer is written to `release/Navoke-Setup-<version>-x64.exe`.
 
 ## Release process
 
-The **Release desktop installers** workflow builds Windows and Linux once each on a version tag matching `package.json`. A single job verifies both checksums and creates one draft GitHub release. Review the assets and notes before publishing.
+The **Release desktop installers** workflow builds Windows and Linux once each on a version tag matching `package.json`. A single job verifies both installers, signs their checksums and creates one draft GitHub release. Configure the [update signing keys](Docs/application-updates.md#release-configuration) before tagging. Review the assets and notes before publishing.
 
-To add Linux to an existing release that lacks both Linux assets, run the workflow manually on a reviewed revision with the matching app source and package version. Enter the existing tag, for example `v0.3.0`. This **uploads directly to the selected release** after validation. It skips Windows and leaves existing files and notes alone. Use it only after approval. If the reviewed local installer has already been attached, skip this workflow. Update the notes from `Docs/release-0.3.0.md` separately.
+To add Linux to an existing release that lacks all three Linux assets, run the workflow manually on a reviewed revision with the matching app source and package version. Enter the existing tag, for example `v0.3.0`. This **uploads directly to the selected release** after validation. It skips Windows and leaves existing files and notes alone. Use it only after approval. If the reviewed local installer has already been attached, skip this workflow. Update the notes from `Docs/release-0.3.0.md` separately.
 
 ## Website
 

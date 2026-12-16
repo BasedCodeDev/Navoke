@@ -60,6 +60,8 @@ export class PluginManager {
     }
   }
 
+  get isChanging() { return this.changing; }
+
   get rootDir(): string {
     return this.pluginRoot;
   }

@@ -1,4 +1,4 @@
-export {};
+import type { UpdateState } from "../../main/updates/updater";
 
 declare global {
   interface NavokeConfig {
@@ -57,6 +57,14 @@ declare global {
       browserCommand(command: import("../../shared/browser").BrowserCommand): Promise<void>;
       onShowBrowser(callback: () => void): () => void;
       onBrowserState(callback: (state: import("../../shared/browser").BrowserState) => void): () => void;
+      ready(): Promise<void>;
+      updates: {
+        status(): Promise<UpdateState>;
+        check(): Promise<void>;
+        download(): Promise<void>;
+        install(): Promise<void>;
+        subscribe(callback: (state: UpdateState) => void): () => void;
+      };
       getConfig(): Promise<NavokeConfig>;
       getAgentSetupStatus(): Promise<NavokeAgentSetupStatus>;
       installAgentSetup(targets: NavokeAgentSetupTarget[]): Promise<NavokeAgentSetupInstallResult>;
