@@ -13,11 +13,16 @@ Navoke’s Windows and Linux installers are smaller. Workflow Lab and browser pl
 
 **Windows x64** · Download [Navoke Setup](https://github.com/BasedCodeDev/Navoke/releases/download/v0.5.0/Navoke-Setup-0.5.0-x64.exe) and use the per-user installation. Windows SmartScreen may prompt because the executable has no Authenticode signature.
 
-**Linux x64** · Download the [installer](https://github.com/BasedCodeDev/Navoke/releases/download/v0.5.0/Navoke-Setup-0.5.0-linux-x64.run) and [checksum](https://github.com/BasedCodeDev/Navoke/releases/download/v0.5.0/Navoke-Setup-0.5.0-linux-x64.run.sha256) into the same folder. Run these commands there as your desktop user without sudo.
+**Linux x64**
 
-```bash
-sha256sum -c Navoke-Setup-0.5.0-linux-x64.run.sha256 &&
-  bash Navoke-Setup-0.5.0-linux-x64.run
-```
+1. Download the [installer](https://github.com/BasedCodeDev/Navoke/releases/download/v0.5.0/Navoke-Setup-0.5.0-linux-x64.run) and its [SHA-256 file](https://github.com/BasedCodeDev/Navoke/releases/download/v0.5.0/Navoke-Setup-0.5.0-linux-x64.run.sha256) into the same folder.
+2. Open that folder in your file manager and choose **Open in Terminal**. If you saved both files in Downloads, you can also open a terminal and run `cd ~/Downloads`.
+3. Paste the whole command below and press Enter. Run it as your regular user **without sudo**. The installer runs only if the checksum passes.
+
+   ```bash
+   sha256sum -c Navoke-Setup-0.5.0-linux-x64.run.sha256 && bash Navoke-Setup-0.5.0-linux-x64.run
+   ```
+
+4. When the installer finishes, open **Navoke** from the applications menu or run `~/.local/opt/navoke/navoke`.
 
 Both installers include signed checksums. See [update verification and recovery](https://github.com/BasedCodeDev/Navoke/blob/v0.5.0/Docs/application-updates.md) and [browser plugin migration](https://github.com/BasedCodeDev/Navoke/blob/v0.5.0/Docs/chromium-plugins.md).

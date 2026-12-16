@@ -4,7 +4,7 @@
 
 Turn tasks in apps without a usable API into reusable workflows. Run them in Navoke or let agents call them through its local API or CLI.
 
-[navoke.basedcode.dev](https://navoke.basedcode.dev) · [GitHub](https://github.com/BasedCodeDev/Navoke)
+[navoke.basedcode.dev](https://navoke.basedcode.dev) · [GitHub](https://github.com/BasedCodeDev/Navoke) · [Install on Linux](#linux-installer) · [Install on Windows](#windows-installer)
 
 Navoke is a local Electron app for running workflows. Plugins can automate browser tasks or process local files, such as rendering 3D models.
 
@@ -76,7 +76,19 @@ See [application updates, signing and recovery](Docs/application-updates.md).
 
 ## Linux installer
 
-Download [Navoke 0.5.0 for Linux x64](https://github.com/BasedCodeDev/Navoke/releases/download/v0.5.0/Navoke-Setup-0.5.0-linux-x64.run) and its [SHA-256 file](https://github.com/BasedCodeDev/Navoke/releases/download/v0.5.0/Navoke-Setup-0.5.0-linux-x64.run.sha256) into the same folder.
+### Install and launch
+
+1. Download the [Navoke 0.5.0 Linux x64 installer](https://github.com/BasedCodeDev/Navoke/releases/download/v0.5.0/Navoke-Setup-0.5.0-linux-x64.run) and its [SHA-256 file](https://github.com/BasedCodeDev/Navoke/releases/download/v0.5.0/Navoke-Setup-0.5.0-linux-x64.run.sha256) into the same folder.
+2. Open that folder in your file manager and choose **Open in Terminal**. If you saved both files in Downloads, you can also open a terminal and run `cd ~/Downloads`.
+3. Paste the whole command below and press Enter. Run it as your regular user **without sudo**. The installer runs only if the checksum passes.
+
+   ```bash
+   sha256sum -c Navoke-Setup-0.5.0-linux-x64.run.sha256 && bash Navoke-Setup-0.5.0-linux-x64.run
+   ```
+
+4. When the installer finishes, open **Navoke** from the applications menu or run `~/.local/opt/navoke/navoke`.
+
+Open a project, then [install the plugins](#install-workflow-plugins) you need. For current browser workflows, follow the [integrated Chromium migration guide](Docs/chromium-plugins.md). Use **Agent Setup** to install the optional CLI launcher and agent skills. Ensure `~/.local/bin` is on your PATH.
 
 ### Compatibility and prerequisites
 
@@ -85,16 +97,7 @@ Download [Navoke 0.5.0 for Linux x64](https://github.com/BasedCodeDev/Navoke/rel
 - The installer uses Bash, GNU coreutils, awk, tar, `xz` (`xz-utils` on Debian and Ubuntu) and `flock` (util-linux). Allow about 400 MiB of free space in your home directory in addition to the download and any previous installation. The install location must allow executable files.
 - Navoke includes integrated Chromium, the CLI and the Navoke agent skill. Node.js and npm are only needed for source builds. A fresh profile has no workflow plugins.
 
-### Install and launch
-
-Open a terminal in the download folder and run both commands as your desktop user. Do not use sudo. The checksum verifies the downloaded bytes against the release file. The release also includes an [Ed25519 signature for the checksum](Docs/application-updates.md#release-configuration).
-
-```bash
-sha256sum -c Navoke-Setup-0.5.0-linux-x64.run.sha256 &&
-  bash Navoke-Setup-0.5.0-linux-x64.run
-```
-
-Open **Navoke** from the applications menu or run `~/.local/opt/navoke/navoke`. Open a project, then [install the plugins](#install-workflow-plugins) you need. For current browser workflows, follow the [integrated Chromium migration guide](Docs/chromium-plugins.md). Use **Agent Setup** to install the optional CLI launcher and agent skills. Ensure `~/.local/bin` is on your PATH.
+The release also includes an [Ed25519 signature for the checksum](Docs/application-updates.md#release-configuration).
 
 ### Upgrade and uninstall
 
