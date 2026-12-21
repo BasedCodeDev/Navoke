@@ -3875,7 +3875,7 @@ pre {
 .plugin-grid {
   display: grid;
   gap: 20px;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .plugin-card {
@@ -3965,7 +3965,13 @@ pre {
   color: var(--ink);
 }
 
-@media (max-width: 880px) {
+@media (max-width: 1199px) {
+  .plugin-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 660px) {
   .directory {
     width: min(580px, 100% - 32px);
   }
