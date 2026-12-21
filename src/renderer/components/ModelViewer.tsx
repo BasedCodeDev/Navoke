@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
+import { Button } from "@/components/ui/button";
+import { prepareAnimationPreview } from "@/lib/animationPreview";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 import { MTLLoader, type MaterialCreator } from "three/addons/loaders/MTLLoader.js";
@@ -21,6 +23,9 @@ import {
 
 export function ModelViewer({ artifact }: { artifact: ArtifactRecord }): JSX.Element {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const [animated, setAnimated] = useState(false);
+  const [paused, setPaused] = useState(() => window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const pausedRef = useRef(paused);
   const [status, setStatus] = useState<"loading" | "ready" | "error">("loading");
 
   useEffect(() => {
@@ -30,6 +35,7 @@ export function ModelViewer({ artifact }: { artifact: ArtifactRecord }): JSX.Ele
     let disposed = false;
     let frameId = 0;
     setStatus("loading");
+    setAnimated(false);
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(45, 1, 0.01, 1000);
@@ -51,7 +57,7 @@ export function ModelViewer({ artifact }: { artifact: ArtifactRecord }): JSX.Ele
       const { width, height } = container.getBoundingClientRect();
       const nextWidth = Math.max(1, Math.floor(width));
       const nextHeight = Math.max(1, Math.floor(height));
-      renderer.setSize(nextWidth, nextHeight, false);
+      renderer.setSize(nextWidth, nextHeight);
       camera.aspect = nextWidth / nextHeight;
       camera.updateProjectionMatrix();
     };
@@ -59,26 +65,38 @@ export function ModelViewer({ artifact }: { artifact: ArtifactRecord }): JSX.Ele
     resizeObserver.observe(container);
     resize();
 
+    let animation: ReturnType<typeof prepareAnimationPreview> = null;
+    let elapsed = 0;
+    let last = performance.now();
     const animate = () => {
+      const now = performance.now();
+      if (animation && !pausedRef.current) {
+        elapsed += (now - last) / 1000;
+        animation.pose(elapsed);
+      }
+      last = now;
       controls.update();
       renderer.render(scene, camera);
       frameId = window.requestAnimationFrame(animate);
     };
     animate();
 
-    void loadModelArtifact(artifact).then(
-      (object) => {
-        if (disposed) return;
+    void loadModelArtifact(artifact).then(object => {
+      if (disposed) return;
+      animation = prepareAnimationPreview(object, 2.2);
+      if (animation) {
+        elapsed = animation.duration / 3;
+        setAnimated(true);
+      } else {
         ensurePreviewGeometryNormals(object);
         normalizePreviewObject(object);
         preparePreviewMaterials(object);
-        scene.add(object);
-        setStatus("ready");
-      },
-      () => {
-        if (!disposed) setStatus("error");
       }
-    );
+      scene.add(animation?.view ?? object);
+      setStatus("ready");
+    }).catch(() => {
+      if (!disposed) setStatus("error");
+    });
 
     return () => {
       disposed = true;
@@ -99,6 +117,20 @@ export function ModelViewer({ artifact }: { artifact: ArtifactRecord }): JSX.Ele
   return (
     <div className="relative h-[32rem] min-h-96 overflow-hidden rounded-md bg-muted">
       <div ref={containerRef} className="h-full w-full" />
+      {animated && (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className="absolute bottom-3 left-3"
+          onClick={() => {
+            pausedRef.current = !paused;
+            setPaused(!paused);
+          }}
+        >
+          {paused ? "Play animation" : "Pause animation"}
+        </Button>
+      )}
       {status === "loading" ? (
         <div className="absolute inset-0 flex items-center justify-center bg-background/55 text-sm text-muted-foreground">
           Loading model...

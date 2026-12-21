@@ -83,6 +83,11 @@ function rowToArtifact(row: Record<string, unknown>): ArtifactRecord {
   };
 }
 
+function visualPriority(artifact: ArtifactRecord): number | undefined {
+  if (artifact.kind === "download" && artifact.mimeType === "video/webm") return 3;
+  return VISUAL_ARTIFACT_KIND_PRIORITY[artifact.kind];
+}
+
 function buildRunArtifactSummary(artifacts: ArtifactRecord[]): RunArtifactSummary {
   const counts: Partial<Record<ArtifactKind, number>> = {};
   for (const artifact of artifacts) {
@@ -90,9 +95,9 @@ function buildRunArtifactSummary(artifacts: ArtifactRecord[]): RunArtifactSummar
   }
 
   const visualArtifacts = artifacts
-    .filter((artifact) => VISUAL_ARTIFACT_KIND_PRIORITY[artifact.kind] !== undefined)
+    .filter((artifact) => visualPriority(artifact) !== undefined)
     .sort((left, right) => {
-      const kindPriority = VISUAL_ARTIFACT_KIND_PRIORITY[left.kind]! - VISUAL_ARTIFACT_KIND_PRIORITY[right.kind]!;
+      const kindPriority = visualPriority(left)! - visualPriority(right)!;
       if (kindPriority !== 0) return kindPriority;
       return left.createdAt.localeCompare(right.createdAt);
     });

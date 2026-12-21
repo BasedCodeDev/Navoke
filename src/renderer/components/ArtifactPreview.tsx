@@ -15,6 +15,7 @@ export function ArtifactPreview({ artifact }: { artifact: ArtifactRecord }): JSX
     void artifactDownloadUrl(artifact.id).then(setDownloadUrl);
   }, [artifact.id]);
 
+  const isVideo = artifact.kind === "download" && artifact.mimeType === "video/webm";
   return (
     <Card className="overflow-hidden">
       <CardHeader className="flex-row items-center justify-between gap-3 space-y-0">
@@ -44,7 +45,10 @@ export function ArtifactPreview({ artifact }: { artifact: ArtifactRecord }): JSX
             </div>
           )
         ) : null}
-        {artifact.kind !== "image" && artifact.kind !== "screenshot" && artifact.kind !== "model" ? (
+        {isVideo && fileUrl ? (
+          <video controls loop playsInline preload="metadata" src={fileUrl} className="max-h-96 w-full rounded-md bg-muted" />
+        ) : null}
+        {!isVideo && artifact.kind !== "image" && artifact.kind !== "screenshot" && artifact.kind !== "model" ? (
           <div className="rounded-md bg-muted p-4 text-sm text-muted-foreground">
             {artifact.kind.toUpperCase()} artifact · {Math.round(artifact.size / 1024)} KB
           </div>

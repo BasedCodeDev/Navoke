@@ -154,6 +154,12 @@ describe("SqliteStore", () => {
     });
     expect(listedRun?.artifactSummary.previews[0]).toMatchObject({ id: "image-active", kind: "image" });
 
+    store.addArtifact({ id: "video", runId: run.id, kind: "download", name: "clip.webm", mimeType: "video/webm", path: artifactPath });
+    store.addArtifact({ id: "other", runId: run.id, kind: "download", name: "file.zip", mimeType: "application/zip", path: artifactPath });
+    const updated = store.listRunsWithArtifactSummaries().find((candidate) => candidate.id === run.id);
+    expect(updated?.artifactSummary.previews.map(item => item.id)).toEqual(["image-active", "video"]);
+    expect(updated?.artifactSummary.counts.download).toBe(2);
+
     store.close();
   });
 

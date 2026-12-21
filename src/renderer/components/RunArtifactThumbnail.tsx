@@ -19,12 +19,13 @@ import {
   waitForPreviewAssets,
   waitForPreviewTextures
 } from "@/lib/modelPreview";
+import { prepareAnimationPreview } from "@/lib/animationPreview";
 import { cn } from "@/lib/utils";
 
 export function RunArtifactThumbnail({ artifact, className }: { artifact: RunArtifactPreview; className?: string }): JSX.Element {
-  if (artifact.kind === "model" && isPreviewableModelArtifact(artifact)) return <StaticModelThumbnail artifact={artifact} className={className} />;
+  if (artifact.kind === "model" && isPreviewableModelArtifact(artifact)) return <RenderedModelThumbnail artifact={artifact} className={className} />;
   if (artifact.kind === "model") return <ModelArtifactThumbnail artifact={artifact} className={className} />;
-  return <ImageArtifactThumbnail artifact={artifact} className={className} />;
+  return <MediaArtifactThumbnail artifact={artifact} className={className} />;
 }
 
 function ModelArtifactThumbnail({ artifact, className }: { artifact: RunArtifactPreview; className?: string }): JSX.Element {
@@ -37,7 +38,26 @@ function ModelArtifactThumbnail({ artifact, className }: { artifact: RunArtifact
   );
 }
 
-function ImageArtifactThumbnail({ artifact, className }: { artifact: RunArtifactPreview; className?: string }): JSX.Element {
+function useThumbnailVisibility() {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    if (!("IntersectionObserver" in window)) {
+      setVisible(true);
+      return;
+    }
+    const observer = new IntersectionObserver(([entry]) => setVisible(Boolean(entry?.isIntersecting)));
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
+
+  return { containerRef, visible };
+}
+
+function MediaArtifactThumbnail({ artifact, className }: { artifact: RunArtifactPreview; className?: string }): JSX.Element {
+  const { containerRef, visible } = useThumbnailVisibility();
   const [fileUrl, setFileUrl] = useState("");
 
   useEffect(() => {
@@ -51,8 +71,20 @@ function ImageArtifactThumbnail({ artifact, className }: { artifact: RunArtifact
   }, [artifact.id]);
 
   return (
-    <div className={cn("relative h-12 w-12 shrink-0 overflow-hidden rounded-md border border-border bg-muted", className)} title={artifact.name}>
-      {fileUrl ? <img src={fileUrl} alt={artifact.name} className="h-full w-full object-cover" loading="lazy" /> : null}
+    <div ref={containerRef} className={cn("relative h-12 w-12 shrink-0 overflow-hidden rounded-md border border-border bg-muted", className)} title={artifact.name}>
+      {fileUrl && artifact.mimeType === "video/webm" ? (
+        visible && (
+          <video
+            src={fileUrl}
+            aria-label={artifact.name}
+            muted
+            loop
+            playsInline
+            autoPlay={!window.matchMedia("(prefers-reduced-motion: reduce)").matches}
+            className="h-full w-full object-contain"
+          />
+        )
+      ) : fileUrl ? <img src={fileUrl} alt={artifact.name} className="h-full w-full object-cover" loading="lazy" /> : null}
       {!fileUrl ? (
         <div className="absolute inset-0 flex items-center justify-center text-muted-foreground">
           <ImageIcon className="h-4 w-4" />
@@ -62,40 +94,21 @@ function ImageArtifactThumbnail({ artifact, className }: { artifact: RunArtifact
   );
 }
 
-function StaticModelThumbnail({ artifact, className }: { artifact: RunArtifactPreview; className?: string }): JSX.Element {
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const [visible, setVisible] = useState(false);
+function RenderedModelThumbnail({ artifact, className }: { artifact: RunArtifactPreview; className?: string }): JSX.Element {
+  const { containerRef, visible } = useThumbnailVisibility();
   const [status, setStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
   const metadataKey = JSON.stringify(artifact.metadata ?? null);
-
-  useEffect(() => {
-    const container = containerRef.current;
-    if (!container) return;
-    if (!("IntersectionObserver" in window)) {
-      setVisible(true);
-      return;
-    }
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) {
-          setVisible(true);
-          observer.disconnect();
-        }
-      },
-      { rootMargin: "160px" }
-    );
-    observer.observe(container);
-    return () => observer.disconnect();
-  }, []);
 
   useEffect(() => {
     const container = containerRef.current;
     if (!visible || !container) return;
 
     let disposed = false;
+    let frameId = 0;
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(35, 1, 0.01, 1000);
     camera.position.set(0, 1.1, 3.4);
+    camera.lookAt(0, 0, 0);
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
@@ -106,30 +119,47 @@ function StaticModelThumbnail({ artifact, className }: { artifact: RunArtifactPr
     const { width, height } = container.getBoundingClientRect();
     const nextWidth = Math.max(48, Math.floor(width));
     const nextHeight = Math.max(48, Math.floor(height));
-    renderer.setSize(nextWidth, nextHeight, false);
+    renderer.setSize(nextWidth, nextHeight);
     camera.aspect = nextWidth / nextHeight;
     camera.updateProjectionMatrix();
 
     addPreviewLighting(scene, camera);
 
     setStatus("loading");
-    void loadModelArtifact(artifact).then(
-      (object) => {
-        if (disposed) return;
+    void loadModelArtifact(artifact).then(object => {
+      if (disposed) return;
+      const animation = prepareAnimationPreview(object, 1.85);
+      if (animation) {
+        camera.position.set(1.3, 0.75, 3.5);
+        camera.lookAt(0, 0, 0);
+      } else {
         ensurePreviewGeometryNormals(object);
         normalizePreviewObject(object, 2);
         preparePreviewMaterials(object);
-        scene.add(object);
-        renderer.render(scene, camera);
-        setStatus("ready");
-      },
-      () => {
-        if (!disposed) setStatus("error");
       }
-    );
+      scene.add(animation?.view ?? object);
+      renderer.render(scene, camera);
+      setStatus("ready");
+      if (animation && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        const start = performance.now();
+        let last = start;
+        const tick = (now: number) => {
+          if (now - last >= 1000 / 24) {
+            animation.pose(animation.duration / 3 + (now - start) / 1000);
+            renderer.render(scene, camera);
+            last = now;
+          }
+          frameId = window.requestAnimationFrame(tick);
+        };
+        frameId = window.requestAnimationFrame(tick);
+      }
+    }).catch(() => {
+      if (!disposed) setStatus("error");
+    });
 
     return () => {
       disposed = true;
+      window.cancelAnimationFrame(frameId);
       scene.traverse((object) => {
         if (object instanceof THREE.Mesh) {
           object.geometry.dispose();
@@ -137,6 +167,7 @@ function StaticModelThumbnail({ artifact, className }: { artifact: RunArtifactPr
         }
       });
       renderer.dispose();
+      renderer.forceContextLoss();
       renderer.domElement.remove();
     };
   }, [artifact.id, metadataKey, visible]);

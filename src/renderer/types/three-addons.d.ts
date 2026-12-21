@@ -6,6 +6,11 @@ declare module "three" {
     z: number;
     set(x: number, y: number, z: number): this;
     setScalar(value: number): this;
+    clone(): Vector3;
+    copy(value: Vector3): this;
+    length(): number;
+    multiplyScalar(value: number): this;
+    normalize(): this;
     sub(value: Vector3): this;
   }
 
@@ -19,6 +24,13 @@ declare module "three" {
   }
 
   export class Object3D {
+    name: string;
+    parent: Object3D | null;
+    animations: AnimationClip[];
+    worldToLocal(vector: Vector3): Vector3;
+    getWorldPosition(target: Vector3): Vector3;
+    quaternion: { setFromUnitVectors(from: Vector3, to: Vector3): void };
+    lookAt(x: number, y: number, z: number): void;
     position: Vector3;
     scale: Vector3;
     add(object: Object3D): this;
@@ -26,6 +38,19 @@ declare module "three" {
     updateMatrixWorld(force?: boolean): void;
   }
 
+  export class Bone extends Object3D {}
+  export class VectorKeyframeTrack {
+    constructor(name: string, times: number[], values: number[]);
+  }
+  export class AnimationClip {
+    constructor(name: string, duration: number, tracks: VectorKeyframeTrack[]);
+    duration: number;
+  }
+  export class AnimationMixer {
+    constructor(root: Object3D);
+    clipAction(clip: AnimationClip): { play(): void };
+    setTime(seconds: number): void;
+  }
   export class Group extends Object3D {}
 
   export class Scene extends Object3D {
@@ -41,6 +66,7 @@ declare module "three" {
   }
 
   export class Box3 {
+    expandByObject(object: Object3D): this;
     setFromObject(object: Object3D): this;
     getSize(target: Vector3): Vector3;
     getCenter(target: Vector3): Vector3;
@@ -70,7 +96,14 @@ declare module "three" {
     dispose(): void;
   }
 
+  export class SphereGeometry extends BufferGeometry {
+    constructor(radius: number, widthSegments: number, heightSegments: number);
+  }
+  export class MeshStandardMaterial extends Material {
+    constructor(options: { color: number });
+  }
   export class Mesh extends Object3D {
+    constructor(geometry: BufferGeometry, material: Material);
     castShadow: boolean;
     geometry: BufferGeometry;
     material: Material | Material[];
@@ -102,6 +135,7 @@ declare module "three" {
     setPixelRatio(value: number): void;
     setClearColor(color: number, alpha?: number): void;
     setSize(width: number, height: number, updateStyle?: boolean): void;
+    forceContextLoss(): void;
     render(scene: Scene, camera: Camera): void;
     dispose(): void;
   }
