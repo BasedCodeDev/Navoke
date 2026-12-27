@@ -121,6 +121,9 @@ test("SDK run owns one visible tab and saves its download without a separate bro
         req.url.endsWith("/studio") ? `
           <title>Studio</title><input type="file"><button>Export</button>
           <script>document.querySelector('button').onclick = () => {
+            if (!confirm('Export fixture.txt?')) return;
+            alert('Export started');
+            if (confirm('Export another file?')) return;
             const anchor = document.createElement('a');
             anchor.href = URL.createObjectURL(document.querySelector('input').files[0]);
             anchor.download = 'fixture.txt';
@@ -210,8 +213,20 @@ test("SDK run owns one visible tab and saves its download without a separate bro
     await click("Runs");
     await expect.poll(views).toBe(1);
     expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].contentView.children[0].getBounds().x)).toBeLessThan(0);
+    // The outer Playwright test driver also sees guest dialogs. Prevent its
+    // auto-dismiss from racing the workflow’s own Playwright connection.
+    app.context().on("dialog", () => {});
+    const nativeBoxes = await app.evaluateHandle(({ dialog }) => {
+      const calls = { count: 0 };
+      dialog.showMessageBox = async () => {
+        calls.count++;
+        return { response: 1, checkboxChecked: false };
+      };
+      return calls;
+    });
     await guestScript("document.body.dataset.ready = 'yes'");
     await expect.poll(status, { timeout: 12000 }).toBe("completed");
+    expect(await nativeBoxes.evaluate(calls => calls.count)).toBe(0);
     const { artifacts } = await details();
     expect(fs.readFileSync(artifacts.find((item: { kind: string }) => item.kind === "download").path, "utf8")).toBe("workflow transfer");
     await click("Browser");

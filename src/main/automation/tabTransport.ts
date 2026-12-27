@@ -122,6 +122,15 @@ export async function connectTab(page: WebContents, maxBytes = Infinity): Promis
     }, maxBytes);
     try {
       browser = await adapter._connectOverCDPTransport(transport);
+      // Electron's private listener answers immediately with disableDialogs,
+      // racing Page.handleJavaScriptDialog. With dialogs enabled it instead
+      // opens an OS modal. Give Playwright sole control on this dedicated
+      // tab before navigation. It dismisses dialogs without a plugin listener.
+      const event = "-run-dialog";
+      if (page.listenerCount(event) !== 1) {
+        throw new Error("Unexpected Electron dialog handler on the integrated tab.");
+      }
+      page.removeAllListeners(event);
       return browser;
     } catch (error) { transport.close(); throw error; }
   } catch (error) {

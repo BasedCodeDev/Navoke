@@ -65,6 +65,13 @@ module.exports.createWorkflows = sdk => {
           await page.waitForFunction(() => document.body.dataset.ready === "yes", undefined, { timeout: 5000 });
           await page.locator("input").setInputFiles(file);
           await page.locator("button").hover();
+          page.once("dialog", async dialog => {
+            if (dialog.type() !== "confirm" || dialog.message() !== "Export fixture.txt?") {
+              await dialog.dismiss();
+              return;
+            }
+            await dialog.accept();
+          });
           const [download] = await Promise.all([
             page.waitForEvent("download", { timeout: 5000 }),
             page.locator("text=/^Export$/").filter({ visible: true }).click()

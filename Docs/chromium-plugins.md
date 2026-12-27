@@ -18,6 +18,28 @@ Upgrade to Navoke 0.3.0 or later before installing these API 2 plugins. The upda
 
 The [ChatGPT terms](https://openai.com/policies/terms-of-use/) restrict automated extraction. No website output scraping or extension fallback is used by ChatGPT 0.3.0. API mode uses [GPT Image 2.6 Sunburst](https://developers.openai.com/api/docs/models/gpt-image-2.6-sunburst) with OPENAI_API_KEY in the desktop environment. It includes setup instructions with each independent request. It cannot reproduce conversation history. Each sequence step uses its predecessor's saved image. An interrupted registration can reuse the pending file. If an API submission has an unknown outcome, check billing before explicitly authorizing another request. Cancellation cannot recall a remote submission.
 
+### Native JavaScript dialogs
+
+On a managed page, Playwright dismisses unhandled dialogs automatically. An `alert()` lets the page continue and an unhandled `confirm()` returns false. For an expected confirmation, verify the target page and action first, then install a one-shot handler before clicking. Every handler must accept or dismiss the dialog so the click can finish.
+
+```ts
+await tab.execute(async page => {
+  const answer = (dialog: import("playwright-core").Dialog) =>
+    dialog.type() === "confirm" && dialog.message() === "Export fixture.txt?"
+      ? dialog.accept()
+      : dialog.dismiss();
+  page.once("dialog", answer);
+  try {
+    await page.getByRole("button", { name: "Export", exact: true }).click();
+    await page.getByText("Export complete", { exact: true }).waitFor();
+  } finally {
+    page.off("dialog", answer);
+  }
+});
+```
+
+Check the resulting page state or artifact before reporting success. A click can finish even when the site cancelled the action. Electron's `window.prompt()` is unsupported. Manual tabs and isolated local renders keep their existing dialog restrictions.
+
 ## Compatibility and packaging
 
 Builds from this checkout use integrated Chromium exclusively. Workflow Lab opens an HTTPS target in a shared-session tab. Standalone profiles, headless automation and `sdk.browser.launchPersistentProfile` have been removed. A plugin declaring only `browser.profile` needs an update.
