@@ -42,7 +42,7 @@ try {
 
     await page.locator("header .plugins-link").click();
     await page.waitForURL(url + "plugins/");
-    assert.equal(await page.locator(".plugin-actions").count(), 3);
+    assert.equal(await page.locator(".plugin-actions").count(), 4);
     await page.locator('header a[href="../#download"]').click();
     await page.waitForURL(url + "#download");
     await page.close();
