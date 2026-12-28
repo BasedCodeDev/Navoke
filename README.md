@@ -25,9 +25,9 @@ npm run dev
 
 Project metadata is persisted locally in SQLite under `.navoke`, while each run keeps its own project-root folder and registered artifacts.
 
-### Upgrading to 0.6.0
+### Upgrading to 0.6.1
 
-Finish your runs before updating. In 0.4.0 or 0.5.0, choose **Check for updates** in the toolbar. For 0.3.0 or earlier, quit Navoke and install [0.6.0](Docs/release-0.6.0.md) manually in the same per-user location.
+Finish your runs before updating. In 0.4.0 or later, choose **Check for updates** in the toolbar. For 0.3.0 or earlier, quit Navoke and install [0.6.1](Docs/release-0.6.1.md) manually in the same per-user location.
 
 After restarting, update the shared CLI skill in **Agent Setup** and check for each plugin update under **Plugins**. ChatGPT 0.3.1, Model Renderer 0.3.1 and Hunyuan 0.6.1 include [workflow guides](#agent-instructions-for-workflows).
 
@@ -39,10 +39,10 @@ Finish outstanding runs first. Upgrade and restart Navoke before updating plugin
 
 ### Run on Linux
 
-See the [Linux installer](#linux-installer) for the packaged build. To run v0.6.0 from source, install Git and Node.js 22 with npm, then clone the release.
+See the [Linux installer](#linux-installer) for the packaged build. To run v0.6.1 from source, install Git and Node.js 22 with npm, then clone the release.
 
 ```bash
-git clone --branch v0.6.0 --depth 1 https://github.com/BasedCodeDev/Navoke.git
+git clone --branch v0.6.1 --depth 1 https://github.com/BasedCodeDev/Navoke.git
 cd Navoke
 ```
 
@@ -80,12 +80,12 @@ See [application updates, signing and recovery](Docs/application-updates.md).
 
 ### Install and launch
 
-1. Download the [Navoke 0.6.0 Linux x64 installer](https://github.com/BasedCodeDev/Navoke/releases/download/v0.6.0/Navoke-Setup-0.6.0-linux-x64.run) and its [SHA-256 file](https://github.com/BasedCodeDev/Navoke/releases/download/v0.6.0/Navoke-Setup-0.6.0-linux-x64.run.sha256) into the same folder.
+1. Download the [Navoke 0.6.1 Linux x64 installer](https://github.com/BasedCodeDev/Navoke/releases/download/v0.6.1/Navoke-Setup-0.6.1-linux-x64.run) and its [SHA-256 file](https://github.com/BasedCodeDev/Navoke/releases/download/v0.6.1/Navoke-Setup-0.6.1-linux-x64.run.sha256) into the same folder.
 2. Open that folder in your file manager and choose **Open in Terminal**. If you saved both files in Downloads, you can also open a terminal and run `cd ~/Downloads`.
 3. Paste the whole command below and press Enter. Run it as your regular user **without sudo**. The installer runs only if the checksum passes.
 
    ```bash
-   sha256sum -c Navoke-Setup-0.6.0-linux-x64.run.sha256 && bash Navoke-Setup-0.6.0-linux-x64.run
+   sha256sum -c Navoke-Setup-0.6.1-linux-x64.run.sha256 && bash Navoke-Setup-0.6.1-linux-x64.run
    ```
 
 4. When the installer finishes, open **Navoke** from the applications menu or run `~/.local/opt/navoke/navoke`.
@@ -128,7 +128,7 @@ The installer and checksum stay under `release/`. The check uses a temporary hom
 
 ## Windows installer
 
-[Download Navoke v0.6.0 for Windows x64](https://github.com/BasedCodeDev/Navoke/releases/download/v0.6.0/Navoke-Setup-0.6.0-x64.exe) or [view release notes](https://github.com/BasedCodeDev/Navoke/blob/main/Docs/release-0.6.0.md). The checksum has an Ed25519 signature. The installer lacks Authenticode signing, so Windows SmartScreen may ask you to confirm that you want to run it. Install workflow plugins separately.
+[Download Navoke v0.6.1 for Windows x64](https://github.com/BasedCodeDev/Navoke/releases/download/v0.6.1/Navoke-Setup-0.6.1-x64.exe) or [view release notes](https://github.com/BasedCodeDev/Navoke/blob/main/Docs/release-0.6.1.md). The checksum has an Ed25519 signature. The installer lacks Authenticode signing, so Windows SmartScreen may ask you to confirm that you want to run it. Install workflow plugins separately.
 
 The Chrome extension has been retired. Upgrade affected plugins under **Plugins** before creating runs. Existing history and artifacts remain accessible. Navoke does not change your Chrome installation.
 
