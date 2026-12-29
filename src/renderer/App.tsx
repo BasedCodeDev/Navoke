@@ -113,6 +113,7 @@ import {
   createInitialWorkflowValues,
   normalizeWorkflowValues,
   stringifyJsonFieldValue,
+  supportsRunForm,
   type WorkflowFormValues
 } from "@/lib/workflowForm";
 import { activeCliAgentRuns, isCliRun, runOriginCommand, runOriginLabel } from "@/lib/runOrigin";
@@ -158,6 +159,13 @@ function resolveRunWorkflowAvailability(run: RunRecord, workflows: WorkflowSumma
           workflow.plugin.version === run.pluginVersion &&
           workflow.plugin.apiVersion === (run.pluginApiVersion ?? workflow.plugin.apiVersion)))
   );
+  if (exact && !supportsRunForm(exact)) {
+    return {
+      status: "missing",
+      message: `This workflow is unavailable in New Run (${exact.manifest.launchMode}).`,
+      workflow: null
+    };
+  }
   if (exact) {
     return run.pluginId
       ? { status: "available", message: `${exact.plugin.name} ${exact.plugin.version}`, workflow: exact }
@@ -336,18 +344,19 @@ export default function App(): JSX.Element {
 
   const workflows = workflowsQuery.data ?? [];
   const plugins = pluginsQuery.data?.plugins ?? [];
-  const selectedWorkflow = workflows.find((workflow) => workflow.manifest.id === selectedWorkflowId);
+  const formWorkflows = useMemo(() => workflows.filter(supportsRunForm), [workflows]);
+  const selectedWorkflow = formWorkflows.find((workflow) => workflow.manifest.id === selectedWorkflowId);
   const usesIntegratedBrowser = selectedWorkflow?.manifest.uiCapabilities?.includes("browser.integrated");
 
   useEffect(() => {
-    if (workflows.length === 0) {
+    if (formWorkflows.length === 0) {
       setSelectedWorkflowId("");
       return;
     }
-    if (!selectedWorkflowId || !workflows.some((workflow) => workflow.manifest.id === selectedWorkflowId)) {
-      setSelectedWorkflowId(workflows[0].manifest.id);
+    if (!selectedWorkflowId || !formWorkflows.some((workflow) => workflow.manifest.id === selectedWorkflowId)) {
+      setSelectedWorkflowId(formWorkflows[0].manifest.id);
     }
-  }, [selectedWorkflowId, workflows]);
+  }, [selectedWorkflowId, formWorkflows]);
 
   useEffect(() => {
     setWorkflowValues((current) => normalizeWorkflowValues(selectedWorkflow, current));
@@ -520,7 +529,7 @@ export default function App(): JSX.Element {
   }
 
   function resetNewRunForm(): void {
-    const workflow = workflows[0];
+    const workflow = formWorkflows[0];
     setSelectedWorkflowId(workflow?.manifest.id ?? "");
     setName("");
     setWorkflowValues(createInitialWorkflowValues(workflow));
@@ -712,8 +721,8 @@ export default function App(): JSX.Element {
           onChange={(event) => setSelectedWorkflowId(event.target.value)}
           className="h-9 w-full rounded-md border border-border bg-background px-3 text-sm"
         >
-          {workflows.length === 0 ? <option value="">No workflow plugins installed</option> : null}
-          {workflows.map((workflow) => (
+          {formWorkflows.length === 0 ? <option value="">No workflows available for New Run</option> : null}
+          {formWorkflows.map((workflow) => (
             <option key={workflow.manifest.id} value={workflow.manifest.id}>
               {workflow.manifest.title} [{workflow.plugin.source}: {workflow.plugin.id}@{workflow.plugin.version}]
             </option>

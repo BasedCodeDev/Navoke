@@ -10,6 +10,12 @@ Navoke supports trusted local workflow plugins installed per user. The Electron 
 
 Plugins are trusted JavaScript modules and run with the same process privileges as built-in workflows. Review the source and capabilities before approving installation.
 
+## Workflow visibility
+
+Use an existing provider package for related workflows. Follow the [Navoke skill](../.agents/skills/navoke/SKILL.md) before adding a package or changing ownership.
+
+The optional `manifest.launchMode` controls the New Run form. Omitting it or setting `form` allows normal form use. Use `cli` for workflows that require structured inputs unavailable in the form, `diagnostic` for reusable maintenance checks and `disabled` for unavailable compatibility entries. All modes remain discoverable through the registry. Older clients can display every mode, so enforce disabled actions, validation and authorization in the workflow itself.
+
 ## Current Shape
 
 The current workflow boundary is already close to a plugin contract:

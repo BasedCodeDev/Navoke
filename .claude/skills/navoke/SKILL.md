@@ -1,6 +1,6 @@
 ---
 name: navoke
-description: Use when driving the Navoke browser workflow automation app from the command line with the `navoke` CLI, including listing workflows, preparing JSON inputs, starting runs, watching progress, handling manual waits, resuming, cancelling, and locating artifacts.
+description: Use when planning, building, consolidating or updating Navoke plugins, or when driving the Navoke browser workflow automation app from the command line with the `navoke` CLI, including listing workflows, preparing JSON inputs, starting runs, watching progress, handling manual waits, resuming, cancelling, and locating artifacts.
 ---
 
 # Navoke CLI
@@ -99,6 +99,27 @@ Use `--name <name>` when a human-readable run name helps identify the output in 
 
 6. After completion, use `navoke get <runId>` to check registered artifacts against the guide's success criteria and the user's request. Report any unmet checks. If submission is uncertain, check run history and recovery guidance before retrying.
 
+## Before building or changing a plugin
+
+1. Check the project with `navoke --project <project-dir> status`. Inventory `plugins`, `workflows` and `library` with the same project flag. Inspect likely matches with `workflow <id>`. When offline, inspect source manifests and identify what remains unverified. Search by provider, target URL, action, inputs, outputs and aliases. The package name alone can hide overlap.
+2. Find the owning source package. Compare its workflows and shared helpers with the requested operation. State which package will own the change and why. Extend the existing provider by default. If its source is missing, locate it or document the gap before adding another implementation.
+3. Choose the smallest durable change.
+
+| Need | Where it belongs |
+| --- | --- |
+| Different model, format, topology or option | A typed input with a compatible default |
+| Repeated values or project targets | A library preset or project configuration with authorization checks intact |
+| Distinct operation on the same service | A workflow in that provider with shared session, validation and artifact helpers |
+| Interrupted job | A checkpoint or recovery workflow that verifies prior submissions and prevents replay |
+| Temporary page inspection | Workflow Lab, a trace or a local test fixture |
+| Reusable provider diagnostic | A diagnostic workflow in the existing package |
+| Cross-service release | A coordinator calling provider workflows. Keep grants and approval checks in place |
+| Independent service or capability | A new plugin after identifying why existing owners cannot support it |
+
+4. Keep one owner per operation. Avoid forks for a single request, project name, run ID, selector experiment or retry. For example, a texture version is a model generation option. A release announcement belongs to the messaging provider even when a build release triggers it. Keep per-workflow guides accurate.
+5. Preserve IDs and input defaults. Use aliases only for equivalent behavior. Check saved entries, callers, run snapshots and package version pins before moving workflows. An alias cannot repair a version pin. Keep disabled actions visibly unavailable and enforce restrictions in the workflow. On hosts supporting `manifest.launchMode`, use `diagnostic`, `cli` or `disabled` for non-form entries.
+6. Test old and new inputs, aliases, recovery and rejected submissions. Load candidate packages together in an isolated registry. Compare the before and after inventories, including actions with different IDs but the same outcome. Explain any package count increase. Verify the installed owner after an authorized update.
+
 ## Plugin Calibration Loop
 
 Use this loop with Workflow Lab when a browser plugin workflow is being built, calibrated, or fixed:
@@ -112,7 +133,7 @@ Use this loop with Workflow Lab when a browser plugin workflow is being built, c
 7. Rebuild and reload the installed plugin before rerunning. The repo's built `dist` is not automatically the app's installed plugin copy.
 8. Check for prior submissions and follow the guide's recovery steps. Only rerun when safe and authorized. Verify the intended artifact is registered.
 
-For plugin reloads, try `navoke --project <project-dir> plugin-install <plugin-dir>` first. If the same plugin version is already installed and the app refuses to overwrite it, uninstall/reinstall through the app API or another supported reload path, then verify the installed plugin entrypoint contains the patched code.
+For a local update, increment the package version under the same plugin ID and use `navoke --project <project-dir> plugin-install <plugin-dir>`. For a GitHub-managed installation use its supported update path. Check active runs and preserve a rollback copy. Verify the loaded version and workflow IDs. A version conflict is a reason to check the installed source and revision, never a reason to mint another ID.
 
 ## Monitor And Control
 

@@ -7,6 +7,12 @@ description: Use for Workflow Lab page inspection, integrated Chromium calibrati
 
 Workflow Lab is the repo's interactive harness for learning a target site's DOM, testing selectors, and proving wait logic before changing a workflow. Use it when a browser workflow fails because the page state, selector, upload behavior, generation state, or output detection is unclear.
 
+## Keep calibration inside the owning plugin
+
+Use the Navoke skill's plugin inventory before adding a workflow. Identify the existing provider and action, including aliases and alternate project names. Search its helpers and fixtures for the page or phase. Use the owning run's Lab session for layout checks, form labels, review dialogs and confirmation categories. Save a sanitized regression fixture and patch the provider's shared helper. Keep temporary probes out of the installed catalog.
+
+If a check must be reusable, expose one read-only diagnostic workflow with a typed choice of checks in that provider. Keep project target restrictions and manual gates. A failed submission needs reconciliation against history and a verified checkpoint before retry. Never clone a plugin to resume a particular run. After calibration compare installed IDs and aliases with the starting inventory and remove only task-owned temporary fixtures that are no longer needed.
+
 ## Key Files
 
 - `src/main/lab/workflowLab.ts` owns browser sessions and Lab operations.
@@ -40,7 +46,7 @@ Workflow Lab learns the page; the Navoke CLI proves the installed workflow. Use 
 3. On failure, use `navoke --project <project-dir> get <runId>` to capture the exact step, error, screenshot artifacts, trace artifact, and selector key involved.
 4. Use Workflow Lab against the live target page when it is still open. Use the workflow’s own tab when login or generated page state matters.
 5. If the workflow closed the browser, inspect the Playwright trace snapshots from the failed run and reproduce the relevant state in Lab when possible.
-6. Patch the workflow defaults/helpers and renderer preset, add focused tests, rebuild, reload the installed plugin, and rerun with Navoke CLI.
+6. Patch the workflow defaults/helpers and renderer preset, add focused tests, rebuild, reload the installed plugin, and rerun with Navoke CLI only after checking prior submissions and authorization.
 
 This loop should continue until a real run produces the intended artifact. A selector is not considered calibrated just because it matches once in isolation; it must work in the workflow phase where the automation uses it.
 

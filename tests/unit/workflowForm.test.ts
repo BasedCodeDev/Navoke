@@ -1,8 +1,18 @@
 import { describe, expect, it } from "vitest";
 import type { WorkflowSummary } from "../../src/renderer/lib/api";
-import { buildWorkflowInputFromValues, createInitialWorkflowValues } from "../../src/renderer/lib/workflowForm";
+import { buildWorkflowInputFromValues, createInitialWorkflowValues, supportsRunForm } from "../../src/renderer/lib/workflowForm";
 
 describe("workflow form helpers", () => {
+  it("keeps legacy and form workflows in New Run and excludes non-form entries", () => {
+    const visible = (launchMode?: WorkflowSummary["manifest"]["launchMode"]) =>
+      supportsRunForm({ manifest: { launchMode } } as WorkflowSummary);
+    expect(visible()).toBe(true);
+    expect(visible("form")).toBe(true);
+    expect(visible("cli")).toBe(false);
+    expect(visible("diagnostic")).toBe(false);
+    expect(visible("disabled")).toBe(false);
+  });
+
   it("normalizes single file fields and numeric values from manifest-driven forms", () => {
     const workflow = {
       manifest: {
