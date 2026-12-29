@@ -4,13 +4,13 @@
 
 Use this loop when building or hardening a browser workflow plugin against a real target site. Workflow Lab is the microscope for learning page state, selectors, uploads, waits, and trace evidence. The Navoke CLI is the repeatable run harness that proves the installed plugin works in the real app runtime and produces artifacts.
 
-The important pattern is not "try a selector and hope". It is:
+Before calibration, use the Navoke skill to identify the owning plugin and any overlapping workflows. Keep temporary probes in Workflow Lab.
 
 1. Run the real workflow through Navoke CLI.
 2. Capture the exact failure, trace, screenshot, run state, and artifact metadata.
 3. Use Workflow Lab or trace snapshots to learn the actual DOM and transition state.
 4. Patch the plugin, renderer preset, and focused tests.
-5. Rebuild, reload the installed plugin, and rerun until the final artifact is produced.
+5. Rebuild, reload the installed plugin and verify the final artifact after reconciling previous submissions.
 
 The Hunyuan image-to-model automation notes in `Based.Navoke.Hunyuan/Docs/hunyuan-image-to-model-automation.md` are the concrete case study this loop came from.
 
@@ -139,11 +139,11 @@ If Vitest or Vite fails with `spawn EPERM` under sandboxing, rerun that same com
 
 8. Reload the installed plugin.
 
-Build output under the repo is not automatically the app's installed plugin copy. Prefer the app API or CLI install path that reloads the plugin registry. If an install command reports that the same version is already installed, uninstall/reinstall the version through the app API or another supported reload path, then verify the installed `dist/index.js` contains the patched selector or helper.
+For a local update, increment the package version under the same plugin ID and use `navoke --project <project-dir> plugin-install <plugin-dir>`. For a GitHub-managed installation use its supported update path. Check active runs and preserve a rollback copy. Verify the loaded version and workflow IDs. A version conflict is a reason to check the installed source and revision, never a reason to mint another ID.
 
-9. Rerun from the beginning.
+9. Reconcile the previous attempt before continuing.
 
-Do not assume a downstream selector works because an upstream fix worked. Continue rerunning the real workflow until it reaches `completed` and produces the intended artifact.
+Check the run history and provider state. Recover from a verified checkpoint when possible. If a submission is uncertain, stop for manual verification. Start over only when safe and authorized. Verify each remaining phase and the final artifact.
 
 10. Close the loop.
 

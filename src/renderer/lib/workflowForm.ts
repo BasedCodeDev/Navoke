@@ -1,5 +1,9 @@
 import type { WorkflowSummary } from "./api";
 
+export function supportsRunForm({ manifest }: WorkflowSummary): boolean {
+  return manifest.launchMode === undefined || manifest.launchMode === "form";
+}
+
 export type WorkflowFormValues = Record<string, unknown>;
 
 export function createInitialWorkflowValues(workflow: WorkflowSummary | undefined): WorkflowFormValues {

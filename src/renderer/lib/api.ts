@@ -1,6 +1,8 @@
 import type { GithubPluginPreview } from "../../cli/githubPlugin";
 
 export interface WorkflowManifest {
+  /** Controls New Run visibility only. Workflows enforce their own execution restrictions. */
+  launchMode?: "form" | "cli" | "diagnostic" | "disabled";
   id: string;
   title: string;
   description: string;

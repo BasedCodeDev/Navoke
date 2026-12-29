@@ -10,6 +10,10 @@ This repo is a local Electron app for browser-based automation workflows. New au
 - Shared workflow contracts live in `src/main/runtime/types.ts`.
 - Artifacts are files on disk registered through `ctx.addArtifact()`.
 
+## Choosing a plugin owner
+
+Before creating or extending a plugin, apply the inventory and ownership steps in `.agents/skills/navoke/SKILL.md`. Reuse the provider for related operations, typed inputs for variants and project presets for repeated values. Use Workflow Lab for temporary diagnostics. Keep recovery checks with the original workflow. Explain any new package boundary and verify the catalog before and after installation. The built-in workflow instructions below apply to app-owned code.
+
 ## Adding a Workflow
 
 1. Create `src/main/workflows/<name>Workflow.ts`.

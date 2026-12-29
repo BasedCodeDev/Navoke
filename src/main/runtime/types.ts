@@ -166,6 +166,8 @@ export type WorkflowUiCapability =
   | "browser.profile" | "browser.integrated";
 
 export interface WorkflowManifest {
+  /** Controls New Run visibility only. Workflows enforce their own execution restrictions. */
+  launchMode?: "form" | "cli" | "diagnostic" | "disabled";
   aliases?: string[];
   id: string;
   title: string;
