@@ -176,8 +176,13 @@ export class ApiServer {
         .catch(next);
     });
 
-    app.get("/api/workflows", (_req, res) => {
-      res.json(uniqueWorkflowRegistrations(this.options.workflows).map(publicWorkflow));
+    app.get("/api/workflows", (req, res) => {
+      if (typeof req.query.id === "string") {
+        const registration = this.options.workflows.get(req.query.id);
+        res.json(registration ? [publicWorkflow(registration, true)] : []);
+        return;
+      }
+      res.json(uniqueWorkflowRegistrations(this.options.workflows).map(entry => publicWorkflow(entry)));
     });
 
     app.post("/api/files/validate", (req, res) => {
@@ -516,10 +521,12 @@ function isMissingFileError(error: unknown): boolean {
   return Boolean(error && typeof error === "object" && "code" in error && (error as NodeJS.ErrnoException).code === "ENOENT");
 }
 
-function publicWorkflow(registration: WorkflowRegistration): PublicWorkflow {
+function publicWorkflow(registration: WorkflowRegistration, includeGuide = false): PublicWorkflow {
+  const guide = registration.agentInstructions;
   return {
     manifest: registration.definition.manifest,
     plugin: registration.plugin,
+    agentInstructions: guide && (includeGuide ? guide : { summary: guide.summary }),
     availability: { status: "available" }
   };
 }

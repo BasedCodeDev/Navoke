@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const repoRoot = path.resolve(__dirname, "../..");
 
 describe("core domain isolation", () => {
-  it("keeps vendor-specific automation knowledge out of core source and generic tests", () => {
+  it("keeps vendor-specific automation knowledge out of core source, shared skills and generic tests", () => {
     const targets = [
       path.join(repoRoot, "src"),
       path.join(repoRoot, "scripts"),
@@ -29,6 +29,11 @@ describe("core domain isolation", () => {
     ];
 
     expect(content).not.toMatch(new RegExp(blockedPatterns.join("|"), "i"));
+    const skillPatterns = [...blockedPatterns, "model[ -]?renderer", "navoke\\.[\\w-]+\\.[\\w-]+"];
+    for (const folder of [".agents", ".claude"]) {
+      const skill = fs.readFileSync(path.join(repoRoot, folder, "skills/navoke/SKILL.md"), "utf8");
+      expect(skill).not.toMatch(new RegExp(skillPatterns.join("|"), "i"));
+    }
   });
 });
 

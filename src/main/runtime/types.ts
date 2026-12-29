@@ -229,6 +229,7 @@ export interface WorkflowPluginMetadata {
 export interface WorkflowRegistration {
   definition: WorkflowDefinition;
   plugin: WorkflowPluginMetadata;
+  agentInstructions?: { summary: string; markdown: string };
 }
 
 export type WorkflowRegistry = Map<string, WorkflowRegistration>;
@@ -236,6 +237,7 @@ export type WorkflowRegistry = Map<string, WorkflowRegistration>;
 export interface PublicWorkflow {
   manifest: WorkflowManifest;
   plugin: WorkflowPluginMetadata;
+  agentInstructions?: { summary: string; markdown?: string };
   availability: {
     status: "available";
   };

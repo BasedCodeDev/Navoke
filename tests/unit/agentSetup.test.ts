@@ -234,6 +234,8 @@ describe("agent setup helpers", () => {
     const claudeSkill = fs.readFileSync(path.resolve(".claude", "skills", "navoke", "SKILL.md"), "utf8");
 
     expect(claudeSkill).toBe(codexSkill);
+    expect(codexSkill).toContain("workflow.agentInstructions.markdown");
+    expect(codexSkill).toContain("agentInstructions.summary");
   });
 
   it("normalizes, deduplicates, and removes one exact Windows PATH entry", () => {

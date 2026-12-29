@@ -7,6 +7,7 @@ import {
 } from "./pluginRevisions";
 import fs from "node:fs";
 import path from "node:path";
+import { resolveProjectPath } from "../runtime/projectFilePaths";
 import type { WorkflowDefinition, WorkflowRegistration } from "../runtime/types";
 import { createWorkflowSdk, type WorkflowSdk } from "../workflowSdk";
 import {
@@ -259,6 +260,8 @@ export class PluginManager {
     return this.change(async () => {
       const sourceDir = path.resolve(sourcePath);
       const manifest = readPluginManifest(path.join(sourceDir, PLUGIN_MANIFEST_FILE));
+      // Reject broken local guides before copying a new version into the search path.
+      readAgentInstructions(sourceDir, manifest);
       const targetDir = path.join(this.pluginRoot, manifest.id, manifest.version);
       const existing = this.lookup(manifest.id);
       const revisions = readRevisions(path.dirname(targetDir));
@@ -366,12 +369,14 @@ export class PluginManager {
     try {
       assertPathInside(installPath, entrypointPath);
       if (!fs.existsSync(entrypointPath)) throw new Error(`Entrypoint not found: ${entrypointPath}`);
+      const instructions = readAgentInstructions(installPath, manifest);
       const workflows = await loadWorkflowDefinitions(entrypointPath, sdk);
       validatePluginWorkflows(manifest, workflows);
       return {
         record: { ...baseRecord, status: "loaded", error: null },
         workflows: workflows.map((definition) => ({
           definition: useIntegratedBrowser(definition),
+          agentInstructions: instructions.get(definition.manifest.id),
           plugin: {
             id: manifest.id,
             name: manifest.name,
@@ -426,6 +431,22 @@ function useIntegratedBrowser(definition: WorkflowDefinition): WorkflowDefinitio
 function readPluginManifest(manifestPath: string): PluginManifest {
   const raw = JSON.parse(fs.readFileSync(manifestPath, "utf8")) as unknown;
   return parsePluginManifest(raw);
+}
+
+function readAgentInstructions(root: string, manifest: PluginManifest) {
+  const guides = new Map<string, { summary: string; markdown: string }>();
+  for (const [id, relative] of Object.entries(manifest.agentInstructions ?? {})) {
+    const file = resolveProjectPath(root, "./" + relative.replace(/^\.\//, ""));
+    const stat = file && fs.statSync(file, { throwIfNoEntry: false });
+    if (!file || !stat || !stat.isFile() || stat.size > 64 * 1024) {
+      throw new Error(`Invalid agentInstructions for ${id}: expected a Markdown file within the plugin up to 64 KiB (${relative}).`);
+    }
+    const markdown = new TextDecoder("utf-8", { fatal: true }).decode(fs.readFileSync(file));
+    const summary = markdown.split(/\r?\n/).map(line => line.trim()).find(line => line && !line.startsWith("#"));
+    if (!summary) throw new Error(`Missing agentInstructions summary for ${id} in ${relative}.`);
+    guides.set(id, { summary: summary.slice(0, 240), markdown });
+  }
+  return guides;
 }
 
 async function loadWorkflowDefinitions(entrypointPath: string, sdk: WorkflowSdk): Promise<WorkflowDefinition[]> {
